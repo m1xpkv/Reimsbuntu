@@ -210,6 +210,19 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._toasts = Adw.ToastOverlay(child=self._nav)
         self.set_content(self._toasts)
         self._apply_saved_ui_prefs()
+        if os.environ.get("XDG_CURRENT_DESKTOP") == "Reimsbuntu" or os.path.exists("/etc/reimsbuntu/installed") or os.path.exists("/etc/reimsbuntu-release"):
+            def _fit_monitor():
+                try:
+                    disp = Gdk.Display.get_default()
+                    mon = disp.get_monitors()[0] if disp and disp.get_monitors() else None
+                    if mon:
+                        geo = mon.get_geometry()
+                        self.set_default_size(geo.width, geo.height)
+                except Exception:
+                    pass
+                self.maximize()
+                return False
+            GLib.timeout_add(120, _fit_monitor)
 
         self._update_sensitivity()
         self.connect("close-request", self._on_close)

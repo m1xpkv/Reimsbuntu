@@ -1,28 +1,45 @@
 #!/bin/bash
-setxkbmap -layout us,ru -option grp:alt_shift_toggle 2>/dev/null || true
-if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
-    exec dbus-run-session -- "$0" "$@"
-fi
-
-export DISPLAY=${DISPLAY:-:0}
 export XDG_CURRENT_DESKTOP=Reimsbuntu
 export GDK_BACKEND=x11
-export GSK_RENDERER=cairo
 
-xrandr --auto 2>/dev/null || true
-xsetroot -solid "#0A0A0E" 2>/dev/null || true
-xfwm4 --compositor=off >/dev/null 2>&1 &
+if command -v openbox >/dev/null 2>&1; then
+    mkdir -p "$HOME/.config/openbox"
+    if [ ! -f "$HOME/.config/openbox/rc.xml" ] && [ -f /etc/xdg/openbox/rc.xml ]; then
+        cp /etc/xdg/openbox/rc.xml "$HOME/.config/openbox/rc.xml"
+    fi
+    if [ -f "$HOME/.config/openbox/rc.xml" ] && ! grep -q "ReimsbuntuShellLock" "$HOME/.config/openbox/rc.xml"; then
+        python3 - <<'PY'
+import pathlib
+p = pathlib.Path.home() / ".config/openbox/rc.xml"
+txt = p.read_text(encoding="utf-8")
+rule = """  <!-- ReimsbuntuShellLock -->
+  <application class="*" title="*Reimsbuntu*">
+    <decor>no</decor>
+    <maximized>true</maximized>
+    <position force="yes"><x>0</x><y>0</y></position>
+    <layer>normal</layer>
+  </application>
+"""
+if "<applications>" in txt:
+    txt = txt.replace("<applications>", "<applications>\n" + rule, 1)
+    p.write_text(txt, encoding="utf-8")
+PY
+    fi
+    openbox --config-file "$HOME/.config/openbox/rc.xml" >/dev/null 2>&1 &
+    sleep 0.3
+fi
 
-if grep -q "boot=live" /proc/cmdline && [ ! -f /etc/reimsbuntu/installed ]; then
+picom --backend xrender -b >/dev/null 2>&1 &
+/usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
+
+if [ ! -f /etc/reimsbuntu/installed ]; then
     while true; do
-        sudo -E /usr/local/bin/reimsbuntu-installer
+        sudo -E /usr/local/bin/reimsbuntu-installer >>/tmp/reimsbuntu-installer.log 2>&1
+        sleep 1
+    done
+else
+    while true; do
+        /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1
         sleep 1
     done
 fi
-
-/usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
-picom >/dev/null 2>&1 &
-while true; do
-    /usr/bin/reimsbuntu-gui
-    sleep 0.5
-done
