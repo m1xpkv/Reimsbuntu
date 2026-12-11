@@ -43,6 +43,19 @@ Zero-Background Desktop & Smart Installer: On-demand file manager (pcmanfm-qt + 
 
 ---
 
+## Screenshots
+
+| Reimsbuntu Shell & Corner HUD | Power Limits & Fan Control |
+| :---: | :---: |
+| ![Reimsbuntu Shell & Corner HUD](docs/screenshots/desktop-hud.png) | ![Power Limits & Fan Control](docs/screenshots/shell-controls.png) |
+
+| Smart GUI Installer |
+| :---: |
+| ![Smart GUI Installer](docs/screenshots/installer.png) |
+
+
+---
+
 ## Updates (OTA)
 
 Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu-updater`), eliminating the need to re-flash a USB drive after the initial installation:
