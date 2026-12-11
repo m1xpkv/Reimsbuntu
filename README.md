@@ -33,10 +33,10 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Features
 
-* **Over-The-Air (OTA) System Updates via GitHub: Built-in reimsbuntu-updater with zero-daemon startup update check and a one-click 🔄 update button in the top bar — update the OS directly from GitHub without needing a USB drive.
-* **On-Demand Browser Installer & Topbar Control: Active 🌐 Browser button in the top bar that launches Chromium/Chrome immediately or offers a one-click Chromium download and installation if not yet installed.
-* **Live Network Status & Wi-Fi Manager: Added a real-time network status pill (📶 Wi-Fi / 🌐 Ethernet / ⚠️ Offline) in the top bar alongside active services, and fixed the 📶 Wi-Fi / Network button with automatic fallback (nm-connection-editor → iwgtk → nmtui).
-* **Improved CPU Power Limits (TDP) for Intel & AMD: Instant PL1 / PL2 wattage control via kernel intel-rapl / amd-rapl, throttled.conf, and ryzenadj with live Corner HUD telemetry.
+* Over-The-Air (OTA) System Updates via GitHub: Built-in reimsbuntu-updater with zero-daemon startup update check and a one-click 🔄 update button in the top bar — update the OS directly from GitHub without needing a USB drive.
+* On-Demand Browser Installer & Topbar Control: Active 🌐 Browser button in the top bar that launches Chromium/Chrome immediately or offers a one-click Chromium download and installation if not yet installed.
+* Live Network Status & Wi-Fi Manager: Added a real-time network status pill (📶 Wi-Fi / 🌐 Ethernet / ⚠️ Offline) in the top bar alongside active services, and fixed the 📶 Wi-Fi / Network button with automatic fallback (nm-connection-editor → iwgtk → nmtui).
+* Improved CPU Power Limits (TDP) for Intel & AMD: Instant PL1 / PL2 wattage control via kernel intel-rapl / amd-rapl, throttled.conf, and ryzenadj with live Corner HUD telemetry.
 Universal Display & Brightness Control: Smooth laptop backlight and external monitor (DDC/CI) brightness + Redshift color temperature (6500K–2500K).
 Zero-Background Desktop & Smart Installer: On-demand file manager (pcmanfm-qt + udisks2/gvfs one-click disk mounting), ZRAM (zstd 100%), os-prober Dual-Boot support, and post-boot hardware driver detection.
 
