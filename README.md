@@ -45,11 +45,11 @@ Zero-Background Desktop & Smart Installer: On-demand file manager (pcmanfm-qt + 
 
 ## Screenshots
 
-| Reimsbuntu Shell & Corner HUD | Power Limits & Fan Control |
-| :---: | :---: |
-| ![Reimsbuntu Shell & Corner HUD](docs/screenshots/desktop-hud.png) | ![Power Limits & Fan Control](docs/screenshots/shell-controls.png) |
 
-| Smart GUI Installer |
+| :---: | :---: |
+| ![Reimsbuntu Shell & Corner HUD](docs/screenshots/desktop-hud.png) | !(docs/screenshots/shell-controls.png) |
+
+
 | :---: |
 | ![Smart GUI Installer](docs/screenshots/installer.png) |
 
