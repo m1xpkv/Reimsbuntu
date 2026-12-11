@@ -1104,6 +1104,51 @@ class OverviewWindow(Adw.ApplicationWindow):
             if subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 _add_pill("📊 HUD", tr("Угловой оверлей активен"))
 
+            # Индикатор состояния интернета в левом баре (zero-background)
+            net_open_cmd = (
+                'if command -v nm-connection-editor >/dev/null 2>&1; then setsid nm-connection-editor >/dev/null 2>&1 & '
+                'elif command -v nmtui >/dev/null 2>&1; then setsid qterminal -e nmtui >/dev/null 2>&1 & fi'
+            )
+            net_label = ""
+            net_tip = ""
+            net_online = False
+            try:
+                nm_out = subprocess.check_output(
+                    ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev"],
+                    stderr=subprocess.DEVNULL, timeout=0.35
+                ).decode("utf-8", errors="ignore")
+                for line in nm_out.splitlines():
+                    parts = line.split(":")
+                    if len(parts) >= 3 and parts[1] == "connected":
+                        ntype, conn = parts[0], parts[2]
+                        net_online = True
+                        if ntype == "wifi":
+                            net_label = f"📶 {conn[:16]}"
+                            net_tip = tr(f"Подключено к Wi-Fi: {conn} (нажмите для настройки)")
+                        else:
+                            net_label = "🌐 Ethernet"
+                            net_tip = tr(f"Проводная сеть активна: {conn}")
+                        break
+            except Exception:
+                pass
+
+            if not net_online:
+                # Фолбэк через маршруты ядра, если nmcli не установлен
+                try:
+                    rt = open("/proc/net/route").read().splitlines()[1:]
+                    if any(len(r.split()) > 1 and r.split()[1] == "00000000" for r in rt):
+                        net_online = True
+                        net_label = "🌐 Online"
+                        net_tip = tr("Подключение к интернету активно")
+                except Exception:
+                    pass
+
+            if net_online:
+                _add_pill(net_label, net_tip, net_open_cmd, accent=True)
+            else:
+                _add_pill(tr("⚠️ Нет сети", "⚠️ Offline"), tr("Нет подключения к интернету (нажмите для настройки Wi-Fi)"), net_open_cmd, accent=False)
+
+
             if subprocess.call(["pgrep", "-f", "chromium"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 _add_pill("🌐 Web", tr("Chromium запущен (нажать чтобы открыть)"), "for b in chromium chromium-browser google-chrome firefox; do command -v $b >/dev/null 2>&1 && setsid $b https://google.com >/dev/null 2>&1 & break; done")
         if getattr(self, "_was_vm_running", False) and not running:
@@ -1661,7 +1706,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.append(btn_files)
 
         btn_net = Gtk.Button(label=tr("📶 Wi-Fi / Сеть"), tooltip_text=tr("Управление подключениями Wi-Fi и сетью"))
-        btn_net.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid nm-connection-editor >/dev/null 2>&1 &"]))
+        net_cmd = (
+            'if command -v nm-connection-editor >/dev/null 2>&1; then setsid nm-connection-editor >/dev/null 2>&1 & '
+            'elif command -v iwgtk >/dev/null 2>&1; then setsid iwgtk >/dev/null 2>&1 & '
+            'elif command -v nmtui >/dev/null 2>&1; then setsid qterminal -e nmtui >/dev/null 2>&1 & '
+            'else setsid qterminal -e bash -c "nmcli device wifi list; echo; read -p \"Press Enter...\"" >/dev/null 2>&1 & fi'
+        )
+        btn_net.connect("clicked", lambda _b, c=net_cmd: subprocess.Popen(["bash", "-c", c]))
         left.append(btn_net)
 
         btn_bt = Gtk.Button(label="🟦 Bluetooth", tooltip_text=tr("Управление устройствами Bluetooth"))
@@ -1865,26 +1916,69 @@ class OverviewWindow(Adw.ApplicationWindow):
         subprocess.Popen(["sudo", "/usr/local/bin/clean-system"])
         GLib.timeout_add(1200, _done)
 
+    def _has_browser_installed(self) -> str:
+        for b in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "/snap/bin/chromium"):
+            if b.startswith("/"):
+                if os.path.exists(b):
+                    return b
+            else:
+                if subprocess.call(["which", b], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    return b
+        return ""
+
     def _build_browser_top_btn(self) -> Gtk.Button:
-        btn = Gtk.Button(label="🌐 Браузер" if get_lang() == "ru" else "🌐 Browser", tooltip_text="Open Google in Browser")
-        cmd = (
-            'if [ -x /usr/bin/google-chrome-stable ] || [ -x /usr/bin/google-chrome ]; then '
-            '  BIN=$(command -v google-chrome-stable || command -v google-chrome); '
-            '  FLAGS="--no-first-run --password-store=basic"; '
-            '  [ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
-            '  nohup "$BIN" $FLAGS https://google.com >/dev/null 2>&1 & '
-            'elif [ -x /snap/bin/chromium ]; then '
-            '  nohup /snap/bin/chromium https://google.com >/dev/null 2>&1 & '
-            'elif command -v chromium >/dev/null 2>&1; then '
-            '  FLAGS="--no-first-run --password-store=basic"; '
-            '  [ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
-            '  nohup chromium $FLAGS https://google.com >/dev/null 2>&1 & '
-            'else '
-            '  nohup xdg-open https://google.com >/dev/null 2>&1 & '
-            'fi'
+        has_b = bool(self._has_browser_installed())
+        self._btn_browser_top = Gtk.Button(
+            label="🌐 Браузер" if get_lang() == "ru" else "🌐 Browser",
+            tooltip_text=tr("Открыть или установить браузер Chromium", "Launch or install Chromium browser")
         )
-        btn.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", cmd]))
-        return btn
+        self._btn_browser_top.set_sensitive(True)
+        if has_b:
+            self._btn_browser_top.add_css_class("suggested-action")
+        self._btn_browser_top.connect("clicked", self._on_browser_top_clicked)
+        return self._btn_browser_top
+
+    def _on_browser_top_clicked(self, btn: Gtk.Button) -> None:
+        b = self._has_browser_installed()
+        if b:
+            btn.add_css_class("suggested-action")
+            cmd = (
+                f'FLAGS="--no-first-run --password-store=basic"; '
+                f'[ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
+                f'nohup "{b}" $FLAGS https://google.com >/dev/null 2>&1 &'
+            )
+            subprocess.Popen(["bash", "-c", cmd])
+            return
+
+        dlg = Adw.AlertDialog(
+            heading=tr("Браузер не установлен", "Browser Not Installed"),
+            body=tr(
+                "В базовом образе браузер не предустановлен для экономии ОЗУ и места. Скачать и установить Chromium сейчас?",
+                "No browser is pre-installed in the minimal image. Download and install Chromium now?"
+            )
+        )
+        dlg.add_response("cancel", tr("Отмена", "Cancel"))
+        dlg.add_response("install", tr("Установить Chromium", "Install Chromium"))
+        dlg.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+
+        def _on_resp(_d, resp):
+            if resp == "install":
+                install_cmd = (
+                    'echo "=== Установка Chromium ==="; '
+                    'sudo apt-get update && (sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser); '
+                    'BIN=$(command -v chromium || command -v chromium-browser); '
+                    'if [ -n "$BIN" ]; then '
+                    '  FLAGS="--no-first-run --password-store=basic"; '
+                    '  [ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
+                    '  nohup "$BIN" $FLAGS https://google.com >/dev/null 2>&1 & '
+                    'fi; '
+                    'echo "=== Готово! Окно закроется через 2 сек ==="; sleep 2'
+                )
+                subprocess.Popen(["qterminal", "-e", "bash", "-c", install_cmd])
+                GLib.timeout_add(4000, lambda: (self._btn_browser_top.add_css_class("suggested-action") if self._has_browser_installed() else None) or bool(not self._has_browser_installed()))
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
 
     def _scan_reims_vms(self) -> list:
         import glob
