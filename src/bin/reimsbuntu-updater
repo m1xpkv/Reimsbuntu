@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+import json, os, py_compile, shutil, subprocess, sys, tarfile, tempfile, urllib.request
+
+REPO_API = "https://github.com"
+REPO_TAR = "https://github.com"
+REL_FILE = "/etc/reimsbuntu-release"
+
+def get_local_info():
+    info = {"VERSION": "1.0.0-beta", "COMMIT": ""}
+    if os.path.exists(REL_FILE):
+        for line in open(REL_FILE, encoding="utf-8"):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                info[k.strip()] = v.strip().strip('"')
+    return info
+
+def get_remote_info():
+    req = urllib.request.Request(REPO_API, headers={"User-Agent": "Reimsbuntu-OTA/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    sha = data.get("sha", "")
+    msg = data.get("commit", {}).get("message", "").splitlines()[0]
+    date = data.get("commit", {}).get("committer", {}).get("date", "")[:10]
+    return {"COMMIT": sha, "MESSAGE": msg, "DATE": date}
+
+def check_update():
+    loc = get_local_info()
+    rem = get_remote_info()
+    has_upd = bool(rem["COMMIT"]) and (rem["COMMIT"] != loc.get("COMMIT", ""))
+    return has_upd, loc, rem
+
+def apply_update():
+    if os.geteuid() != 0:
+        print("Запустите с sudo: sudo /usr/local/bin/reimsbuntu-updater --apply")
+        sys.exit(1)
+
+    has_upd, loc, rem = check_update()
+    print(f"Текущая сборка : {loc.get('COMMIT')[:7] or 'initial'}")
+    print(f"Версия GitHub  : {rem['COMMIT'][:7]} ({rem['DATE']}) — {rem['MESSAGE']}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tgz = os.path.join(tmp, "main.tar.gz")
+        print("1/4 Загрузка обновления с GitHub...")
+        req = urllib.request.Request(REPO_TAR, headers={"User-Agent": "Reimsbuntu-OTA/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as r, open(tgz, "wb") as out:
+            shutil.copyfileobj(r, out)
+
+        print("2/4 Распаковка и проверка целостности кода...")
+        with tarfile.open(tgz, "r:gz") as tf:
+            tf.extractall(tmp)
+
+        extracted = [os.path.join(tmp, d) for d in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, d))][0]
+        new_gui = os.path.join(extracted, "src", "reimsbuntu_gui")
+        new_bin = os.path.join(extracted, "src", "bin")
+
+        if not os.path.isdir(new_gui):
+            raise RuntimeError("В архиве репозитория не найдена директория src/reimsbuntu_gui")
+
+        for root, _, files in os.walk(new_gui):
+            for fn in files:
+                if fn.endswith(".py"):
+                    py_compile.compile(os.path.join(root, fn), doraise=True)
+
+        print("3/4 Установка обновлённых компонентов Reimsbuntu...")
+        dst_gui = "/usr/lib/reimsbuntu/reimsbuntu_gui"
+        if os.path.exists(dst_gui):
+            shutil.rmtree(dst_gui)
+        shutil.copytree(new_gui, dst_gui)
+
+        if os.path.isdir(new_bin):
+            for fn in os.listdir(new_bin):
+                src_f = os.path.join(new_bin, fn)
+                if os.path.isfile(src_f):
+                    dst_f = os.path.join("/usr/local/bin", fn)
+                    shutil.copy2(src_f, dst_f)
+                    os.chmod(dst_f, 0o755)
+
+        inst_f = os.path.join(extracted, "installer", "Reimsbuntu-Installer.py")
+        if os.path.isfile(inst_f):
+            shutil.copy2(inst_f, "/usr/local/bin/reimsbuntu-installer")
+            os.chmod("/usr/local/bin/reimsbuntu-installer", 0o755)
+
+        print("4/4 Сохранение версии системы...")
+        with open(REL_FILE, "w", encoding="utf-8") as f:
+            f.write(f'VERSION="1.0.0-beta"\nCOMMIT="{rem["COMMIT"]}"\nUPDATED="{rem["DATE"]}"\n')
+
+    print("✔ Обновление Reimsbuntu успешно завершено!")
+
+if __name__ == "__main__":
+    if "--check-json" in sys.argv:
+        try:
+            has_upd, loc, rem = check_update()
+            print(json.dumps({"has_update": has_upd, "local": loc, "remote": rem}))
+        except Exception as e:
+            print(json.dumps({"has_update": False, "error": str(e)}))
+    elif "--apply" in sys.argv:
+        apply_update()
+    else:
+        has_upd, loc, rem = check_update()
+        if has_upd:
+            print(f"Доступно обновление: {rem['COMMIT'][:7]} ({rem['DATE']}) — {rem['MESSAGE']}")
+            print("Для установки выполните: sudo /usr/local/bin/reimsbuntu-updater --apply")
+        else:
+            print("У вас установлена самая актуальная версия Reimsbuntu.")

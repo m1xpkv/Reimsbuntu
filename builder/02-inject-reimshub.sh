@@ -197,4 +197,12 @@ polkit.addRule(function(action, subject) {
 });
 PKRULE
 
+
+# Фиксируем текущую версию и коммит для OTA-обновлений с GitHub
+CUR_SHA=$(git -C $HOME/Desktop/Reimsbuntu-GitHub rev-parse HEAD 2>/dev/null || echo "")
+cat << RELEOF > "$ROOTFS/etc/reimsbuntu-release"
+VERSION="1.0.0-beta"
+COMMIT="$CUR_SHA"
+RELEOF
+
 echo "STEP_2_INJECT_REIMSHUB_OK"

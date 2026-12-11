@@ -532,6 +532,8 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._refresh_tdp_ui()
         GLib.timeout_add(5000, self._refresh_tdp_ui)
+        if not os.path.exists('/run/live/medium') and os.path.exists('/usr/local/bin/reimsbuntu-updater'):
+            GLib.timeout_add_seconds(6, self._check_ota_updates, True)
         return box
 
     def _on_tdp_clicked(self, _btn, key: str, cmd: str) -> None:
@@ -555,6 +557,76 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._toasts.add_toast(Adw.Toast(title=f"TDP: {pl1}W / {pl2}W", timeout=2))
         except Exception as e:
             self.show_error(str(e))
+
+
+    def _check_ota_updates(self, silent: bool = True) -> bool:
+        def _worker():
+            try:
+                out = subprocess.check_output(
+                    ["/usr/local/bin/reimsbuntu-updater", "--check-json"],
+                    timeout=10, stderr=subprocess.DEVNULL
+                ).decode("utf-8").strip()
+                data = json.loads(out)
+                GLib.idle_add(self._on_ota_result, data, silent)
+            except Exception as e:
+                if not silent:
+                    GLib.idle_add(self._toasts.add_toast, Adw.Toast(title=f"OTA error: {e}", timeout=3))
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
+
+    def _on_ota_result(self, data: dict, silent: bool) -> bool:
+        if data.get("has_update"):
+            rem = data.get("remote", {})
+            sha = rem.get("COMMIT", "")[:7]
+            msg = rem.get("MESSAGE", "New system update")
+            dt = rem.get("DATE", "")
+            dlg = Adw.AlertDialog(
+                heading=tr("Доступно обновление Reimsbuntu (OTA)"),
+                body=tr(
+                    f"На GitHub доступна новая версия системы (сборка {sha} от {dt}):\n\n«{msg}»\n\nХотите скачать и установить обновление прямо сейчас без флешки?",
+                    f"A new Reimsbuntu update is available on GitHub (build {sha}, {dt}):\n\n«{msg}»\n\nDownload and install it now without a USB drive?"
+                )
+            )
+            dlg.add_response("later", tr("Позже", "Later"))
+            dlg.add_response("update", tr("Обновить сейчас", "Update Now"))
+            dlg.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+            def _on_resp(d, resp):
+                if resp == "update":
+                    self._run_ota_install()
+            dlg.connect("response", _on_resp)
+            dlg.present(self)
+        elif not silent:
+            self._toasts.add_toast(Adw.Toast(title=tr("У вас установлена актуальная версия Reimsbuntu"), timeout=3))
+        return False
+
+    def _run_ota_install(self) -> None:
+        self._toasts.add_toast(Adw.Toast(title=tr("Загрузка и установка обновления Reimsbuntu..."), timeout=4))
+        def _install_worker():
+            rc = subprocess.call(["sudo", "-n", "/usr/local/bin/reimsbuntu-updater", "--apply"])
+            GLib.idle_add(self._on_ota_finished, rc == 0)
+        threading.Thread(target=_install_worker, daemon=True).start()
+
+    def _on_ota_finished(self, ok: bool) -> bool:
+        if ok:
+            dlg = Adw.AlertDialog(
+                heading=tr("Обновление успешно установлено!"),
+                body=tr(
+                    "Компоненты Reimsbuntu обновлены до последней версии с GitHub. Перезапустить оболочку сейчас, чтобы применить изменения?",
+                    "Reimsbuntu components have been updated from GitHub. Restart the shell now to apply changes?"
+                )
+            )
+            dlg.add_response("later", tr("Позже", "Later"))
+            dlg.add_response("restart", tr("Перезапустить сейчас", "Restart Now"))
+            dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
+            def _on_r(d, resp):
+                if resp == "restart":
+                    subprocess.Popen(["bash", "-c", "sleep 0.3 && reimsbuntu-gui &"])
+                    self.get_application().quit()
+            dlg.connect("response", _on_r)
+            dlg.present(self)
+        else:
+            self.show_error(tr("Не удалось установить обновление. Проверьте подключение к интернету."))
+        return False
 
     def _on_hud_sw(self, _sw, state: bool) -> bool:
         if state:
