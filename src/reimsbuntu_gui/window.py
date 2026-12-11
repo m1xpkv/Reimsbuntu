@@ -595,13 +595,10 @@ class OverviewWindow(Adw.ApplicationWindow):
             dt = rem.get("DATE", "")
             dlg = Adw.AlertDialog(
                 heading=tr("Доступно обновление Reimsbuntu (OTA)"),
-                body=tr(
-                    f"На GitHub доступна новая версия системы (сборка {sha} от {dt}):\n\n«{msg}»\n\nХотите скачать и установить обновление прямо сейчас без флешки?",
-                    f"A new Reimsbuntu update is available on GitHub (build {sha}, {dt}):\n\n«{msg}»\n\nDownload and install it now without a USB drive?"
-                )
+                body=tr(f"На GitHub доступна новая версия системы (сборка {sha} от {dt}):\n\n«{msg}»\n\nХотите скачать и установить обновление прямо сейчас без флешки?")
             )
-            dlg.add_response("later", tr("Позже", "Later"))
-            dlg.add_response("update", tr("Обновить сейчас", "Update Now"))
+            dlg.add_response("later", tr("Позже"))
+            dlg.add_response("update", tr("Обновить сейчас"))
             dlg.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
             def _on_resp(d, resp):
                 if resp == "update":
@@ -623,13 +620,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         if ok:
             dlg = Adw.AlertDialog(
                 heading=tr("Обновление успешно установлено!"),
-                body=tr(
-                    "Компоненты Reimsbuntu обновлены до последней версии с GitHub. Перезапустить оболочку сейчас, чтобы применить изменения?",
-                    "Reimsbuntu components have been updated from GitHub. Restart the shell now to apply changes?"
-                )
+                body=tr("Компоненты Reimsbuntu обновлены до последней версии с GitHub. Перезапустить оболочку сейчас, чтобы применить изменения?")
             )
-            dlg.add_response("later", tr("Позже", "Later"))
-            dlg.add_response("restart", tr("Перезапустить сейчас", "Restart Now"))
+            dlg.add_response("later", tr("Позже"))
+            dlg.add_response("restart", tr("Перезапустить сейчас"))
             dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
             def _on_r(d, resp):
                 if resp == "restart":
@@ -1159,7 +1153,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             if net_online:
                 _add_pill(net_label, net_tip, net_open_cmd, accent=True)
             else:
-                _add_pill(tr("⚠️ Нет сети", "⚠️ Offline"), tr("Нет подключения к интернету (нажмите для настройки Wi-Fi)"), net_open_cmd, accent=False)
+                _add_pill(tr("⚠️ Нет сети"), tr("Нет подключения к интернету (нажмите для настройки Wi-Fi)"), net_open_cmd, accent=False)
 
 
             if subprocess.call(["pgrep", "-f", "chromium"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
@@ -1715,7 +1709,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             left.append(btn_inst)
 
         btn_files = Gtk.Button(label="📁 Explorer", tooltip_text=tr("Открыть файловый менеджер (pcmanfm-qt)"))
-        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid pcmanfm-qt >/dev/null 2>&1 &"]))
+        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session pcmanfm-qt >/dev/null 2>&1 & else setsid pcmanfm-qt >/dev/null 2>&1 & fi"]))
         left.append(btn_files)
 
         btn_net = Gtk.Button(label=tr("📶 Wi-Fi / Сеть"), tooltip_text=tr("Управление подключениями Wi-Fi и сетью"))
@@ -1943,7 +1937,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         has_b = bool(self._has_browser_installed())
         self._btn_browser_top = Gtk.Button(
             label="🌐 Браузер" if get_lang() == "ru" else "🌐 Browser",
-            tooltip_text=tr("Открыть или установить браузер Chromium", "Launch or install Chromium browser")
+            tooltip_text=tr("Открыть или установить браузер Chromium")
         )
         self._btn_browser_top.set_sensitive(True)
         if has_b:
@@ -1964,14 +1958,11 @@ class OverviewWindow(Adw.ApplicationWindow):
             return
 
         dlg = Adw.AlertDialog(
-            heading=tr("Браузер не установлен", "Browser Not Installed"),
-            body=tr(
-                "В базовом образе браузер не предустановлен для экономии ОЗУ и места. Скачать и установить Chromium сейчас?",
-                "No browser is pre-installed in the minimal image. Download and install Chromium now?"
-            )
+            heading=tr("Браузер не установлен"),
+            body=tr("В базовом образе браузер не предустановлен для экономии ОЗУ и места. Скачать и установить Chromium сейчас?")
         )
-        dlg.add_response("cancel", tr("Отмена", "Cancel"))
-        dlg.add_response("install", tr("Установить Chromium", "Install Chromium"))
+        dlg.add_response("cancel", tr("Отмена"))
+        dlg.add_response("install", tr("Установить Chromium"))
         dlg.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
 
         def _on_resp(_d, resp):
