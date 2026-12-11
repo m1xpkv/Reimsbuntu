@@ -6,8 +6,8 @@
 
 ## Авторство и используемые проекты (Credits & Acknowledgments)
 
-* **Оболочка Reimsbuntu Shell:** создана на основе открытого проекта **[GigaControl (`gigactl`)](https://github.com)** и расширена универсальными модулями управления ядром (`RAPL/TDP`, `brightnessctl`, `Redshift`, диспетчер устройств, угловой X11 оверлей `CPU/GPU HUD`).
-* **Запуск и виртуализация (`reims-ctl`, `reimsvgpu`):** логика запуска виртуальной машины, управления памятью/ядрами и проброса видеокарты (`VFIO GPU Passthrough`) взята и адаптирована из открытого репозитория **Reims**.
+* **Оболочка Reimsbuntu Shell:** создана на основе открытого проекта **[GigaControl (`gigactl`)](https://https://github.com/smairio/gigactl)** и расширена универсальными модулями управления ядром (`RAPL/TDP`, `brightnessctl`, `Redshift`, диспетчер устройств, угловой X11 оверлей `CPU/GPU HUD`).
+* **Запуск и виртуализация (`reims-ctl`, `reimsvgpu`):** логика запуска виртуальной машины, управления памятью/ядрами и проброса видеокарты (`VFIO GPU Passthrough`) взята и адаптирована из открытого репозитория **Reims (https://github.com/steelbrain/reims-vgpu)**.
 
 ---
 
