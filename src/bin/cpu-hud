@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+import ctypes, glob, os, re, subprocess, threading, time
+import cairo, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib, Gio
+
+def read_msr(reg):
+    out = subprocess.check_output(["rdmsr", "-p0", reg], stderr=subprocess.DEVNULL).decode().strip()
+    return int(out, 16)
+
+try:
+    u = (read_msr("0x606") >> 8) & 0x1f
+    energy_unit = 1.0 / (1 << u)
+    prev_e = read_msr("0x611") & 0xffffffff
+    prev_t = time.monotonic()
+except Exception:
+    energy_unit = None
+
+RAPL_ENERGY_PATH = "/sys/class/powercap/intel-rapl:0/energy_uj"
+rapl_prev_uj = None
+rapl_prev_t = None
+if energy_unit is None and os.path.exists(RAPL_ENERGY_PATH):
+    try:
+        rapl_prev_uj = int(subprocess.check_output(["sudo", "-n", "cat", RAPL_ENERGY_PATH], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip())
+        rapl_prev_t = time.monotonic()
+    except Exception:
+        pass
+
+def get_temp_zone():
+    preferred = ("coretemp", "k10temp", "zenpower", "cpu_thermal")
+    by_name = {}
+    for hw in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        try:
+            nm = open(f"{hw}/name").read().strip().lower()
+            tf = f"{hw}/temp1_input"
+            if os.path.exists(tf):
+                by_name.setdefault(nm, tf)
+        except Exception:
+            pass
+    for k in preferred:
+        if k in by_name:
+            return by_name[k]
+    for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+        try:
+            with open(f"{z}/type") as f:
+                if f.read().strip() == "x86_pkg_temp":
+                    return f"{z}/temp"
+        except Exception:
+            pass
+    return "/sys/class/thermal/thermal_zone0/temp"
+
+TEMP_PATH = get_temp_zone()
+
+def get_nv_pci_path():
+    for dev in glob.glob("/sys/bus/pci/devices/*"):
+        try:
+            with open(f"{dev}/vendor") as f:
+                if f.read().strip() == "0x10de":
+                    return f"{dev}/power/runtime_status"
+        except Exception:
+            pass
+    return None
+
+NV_STATUS_PATH = get_nv_pci_path()
+
+_prev_net = None
+_prev_net_t = 0.0
+
+def get_net_speed():
+    global _prev_net, _prev_net_t
+    try:
+        rx = tx = 0
+        with open("/proc/net/dev") as f:
+            for line in f.readlines()[2:]:
+                if ":" not in line:
+                    continue
+                iface, rest = line.split(":", 1)
+                iface = iface.strip()
+                if iface == "lo" or iface.startswith("virbr") or iface.startswith("docker") or iface.startswith("veth"):
+                    continue
+                cols = rest.split()
+                if len(cols) >= 9:
+                    rx += int(cols[0])
+                    tx += int(cols[8])
+        now = time.monotonic()
+        if _prev_net is None or now <= _prev_net_t:
+            _prev_net, _prev_net_t = (rx, tx), now
+            return "↓0.0 ↑0.0 MB/s"
+        dt = now - _prev_net_t
+        brx = max(0, rx - _prev_net[0]) / dt
+        btx = max(0, tx - _prev_net[1]) / dt
+        _prev_net, _prev_net_t = (rx, tx), now
+        def _fmt_sp(b):
+            if b >= 1048576.0:
+                return f"{b / 1048576.0:.1f}M"
+            return f"{int(round(b / 1024.0))}K"
+        return f"↓{_fmt_sp(brx)} ↑{_fmt_sp(btx)}/s"
+    except Exception:
+        return "N/A"
+
+_fan_telem = {"cpu_rpm": 0, "gpu_rpm": 0, "cpu_duty": 0, "gpu_duty": 0}
+
+def _init_reimsbuntu_dbus():
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        def _on_telem(_conn, _sender, _path, _iface, _sig, params, _udata):
+            try:
+                vals = params.unpack()
+                if len(vals) >= 6:
+                    _fan_telem["cpu_rpm"] = int(vals[2])
+                    _fan_telem["gpu_rpm"] = int(vals[3])
+                    _fan_telem["cpu_duty"] = int(vals[4])
+                    _fan_telem["gpu_duty"] = int(vals[5])
+            except Exception:
+                pass
+        for bname, opath, iface in (
+            ("io.github.m1xpkv.reimsbuntu", "/io/github/m1xpkv/reimsbuntu", "io.github.m1xpkv.reimsbuntu.Control"),
+            ("io.github.smairio.gigactl", "/io/github/smairio/gigactl", "io.github.smairio.gigactl.Control"),
+        ):
+            bus.signal_subscribe(bname, iface, "Telemetry", opath, None, Gio.DBusSignalFlags.NONE, _on_telem, None)
+    except Exception:
+        pass
+
+_init_reimsbuntu_dbus()
+
+def get_fans_str():
+    try:
+        rpms = []
+        for fp in sorted(glob.glob("/sys/class/hwmon/hwmon*/fan*_input")):
+            try:
+                v = int(open(fp).read().strip())
+                if v >= 0:
+                    rpms.append(str(v))
+            except Exception:
+                pass
+        return "/".join(rpms[:2]) + " RPM" if rpms else "N/A"
+    except Exception:
+        return "N/A"
+
+def get_bat_str():
+    try:
+        for bdir in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+            cap = open(f"{bdir}/capacity").read().strip()
+            st = open(f"{bdir}/status").read().strip()
+            ico = "⚡" if st == "Charging" else "🔋"
+            pw = ""
+            pnow = f"{bdir}/power_now"
+            if os.path.exists(pnow):
+                w = int(open(pnow).read().strip()) / 1000000.0
+                if w > 0.1:
+                    pw = f" ({w:.1f}W)"
+            return f"{ico}{cap}%{pw}"
+    except Exception:
+        pass
+    return "AC"
+
+def get_swap_str():
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2:
+                    info[parts[0].rstrip(":")] = int(parts[1])
+        tot = info.get("SwapTotal", 0) / 1048576.0
+        free = info.get("SwapFree", 0) / 1048576.0
+        return f"{max(0.0, tot - free):.1f}/{tot:.0f}G"
+    except Exception:
+        return "N/A"
+
+def get_zram_str():
+    try:
+        out = subprocess.check_output(["zramctl", "--noheadings", "--output", "DATA,COMPR"], stderr=subprocess.DEVNULL, timeout=0.4).decode().strip()
+        if out:
+            parts = out.splitlines()[0].split()
+            if len(parts) >= 2:
+                return f"{parts[0]}→{parts[1]}"
+    except Exception:
+        pass
+    return "OFF"
+
+def get_vm_ram_str():
+    try:
+        for pid_dir in glob.glob("/proc/[0-9]*"):
+            try:
+                cmd = open(f"{pid_dir}/cmdline", "rb").read().decode("utf-8", "ignore")
+                if "qemu-system" in cmd and "tahoe" in cmd.lower():
+                    rss_kb = 0
+                    with open(f"{pid_dir}/status") as sf:
+                        for line in sf:
+                            if line.startswith("VmRSS:"):
+                                rss_kb = int(line.split()[1])
+                                break
+                    m_alloc = re.search(r"-m\x00(\d+)", cmd)
+                    alloc_str = f"/{int(m_alloc.group(1))//1024}G" if m_alloc else ""
+                    return f"{rss_kb / 1048576.0:.1f}{alloc_str}G" if not alloc_str else f"{rss_kb / 1048576.0:.1f}{alloc_str}"
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return "OFF"
+
+def get_ram_usage():
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2:
+                    info[parts[0].rstrip(":")] = int(parts[1])
+        total_gb = info["MemTotal"] / 1048576.0
+        used_gb = (info["MemTotal"] - info["MemAvailable"]) / 1048576.0
+        return f"{used_gb:.1f}/{total_gb:.1f} GB"
+    except Exception:
+        return "N/A"
+
+css = b"""
+window, label {
+    background-color: rgba(0, 0, 0, 0);
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+label {
+    font-family: Monospace;
+    font-size: 12px;
+    font-weight: bold;
+    opacity: 1.0;
+    text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.70), -1px -1px 1px rgba(0, 0, 0, 0.55);
+}
+"""
+style_provider = Gtk.CssProvider()
+style_provider.load_from_data(css)
+Gtk.StyleContext.add_provider_for_screen(
+    Gdk.Screen.get_default(), style_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+)
+
+win = Gtk.Window(type=Gtk.WindowType.POPUP)
+win.set_decorated(False)
+win.set_keep_above(True)
+win.set_accept_focus(False)
+win.set_skip_taskbar_hint(True)
+win.set_skip_pager_hint(True)
+win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
+win.set_app_paintable(True)
+win.set_wmclass("cpu-hud", "Cpu-hud")
+
+screen = win.get_screen()
+visual = screen.get_rgba_visual()
+if visual:
+    win.set_visual(visual)
+
+def on_draw(widget, cr):
+    cr.set_operator(cairo.OPERATOR_SOURCE)
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
+    cr.paint()
+    cr.set_operator(cairo.OPERATOR_OVER)
+    return False
+
+def _apply_x11_clickthrough(gdk_win):
+    try:
+        win.input_shape_combine_region(cairo.Region())
+    except Exception:
+        pass
+    try:
+        gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
+        gdk_win.set_pass_through(True)
+    except Exception:
+        pass
+    try:
+        x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+        xext = ctypes.cdll.LoadLibrary("libXext.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        dpy = x11.XOpenDisplay(None)
+        if dpy:
+            xid = gdk_win.get_xid()
+            empty_rect = (ctypes.c_short * 4)()
+            xext.XShapeCombineRectangles(
+                ctypes.c_void_p(dpy), ctypes.c_ulong(xid),
+                ctypes.c_int(2), ctypes.c_int(0), ctypes.c_int(0),
+                ctypes.byref(empty_rect), ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(3)
+            )
+            x11.XFlush(ctypes.c_void_p(dpy))
+            x11.XCloseDisplay(ctypes.c_void_p(dpy))
+    except Exception:
+        pass
+
+def on_realize(widget):
+    gdk_win = widget.get_window()
+    if gdk_win:
+        gdk_win.set_override_redirect(True)
+        _apply_x11_clickthrough(gdk_win)
+
+win.connect("draw", on_draw)
+win.connect("realize", on_realize)
+win.move(8, 18)
+
+label = Gtk.Label()
+label.set_xalign(0.0)
+win.add(label)
+
+LBL = "#ff8000"
+VAL = "#ffcc00"
+
+_current_fps = 0
+
+def _fps_worker():
+    global _current_fps
+    try:
+        x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+        xdam = ctypes.cdll.LoadLibrary("libXdamage.so.1")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        xdam.XDamageCreate.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int]
+        xdam.XDamageCreate.restype = ctypes.c_ulong
+        xdam.XDamageSubtract.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        x11.XPending.argtypes = [ctypes.c_void_p]
+        x11.XPending.restype = ctypes.c_int
+        x11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+        dpy = x11.XOpenDisplay(None)
+        if not dpy:
+            return
+        root = x11.XDefaultRootWindow(dpy)
+
+        dmg = xdam.XDamageCreate(dpy, root, 1)
+        ev_buf = ctypes.create_string_buffer(256)
+        frames = 0
+        t0 = time.monotonic()
+
+        while True:
+            while x11.XPending(dpy) > 0:
+                x11.XNextEvent(dpy, ev_buf)
+                frames += 1
+                xdam.XDamageSubtract(dpy, dmg, 0, 0)
+            now = time.monotonic()
+            if now - t0 >= 1.0:
+                _current_fps = min(int(round(frames / (now - t0))), 144)
+                frames = 0
+                t0 = now
+            time.sleep(0.005)
+    except Exception:
+        pass
+
+threading.Thread(target=_fps_worker, daemon=True).start()
+
+def update():
+    global prev_e, prev_t, rapl_prev_uj, rapl_prev_t
+    try:
+        if os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo"):
+            is_off = open("/sys/devices/system/cpu/intel_pstate/no_turbo").read().strip() == "1"
+            tb_markup = '<span foreground="#ff5555">OFF</span>' if is_off else '<span foreground="#66ff66">ON</span>'
+        elif os.path.exists("/sys/devices/system/cpu/cpufreq/boost"):
+            is_on = open("/sys/devices/system/cpu/cpufreq/boost").read().strip() == "1"
+            tb_markup = '<span foreground="#66ff66">ON</span>' if is_on else '<span foreground="#ff5555">OFF</span>'
+        else:
+            tb_markup = '<span foreground="#aaaaaa">N/A</span>'
+
+        freqs = []
+        for p in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq"):
+            try:
+                with open(p) as f:
+                    freqs.append(int(f.read().strip()))
+            except Exception:
+                pass
+        mhz = max(freqs) // 1000 if freqs else 0
+
+        try:
+            with open(TEMP_PATH) as f:
+                ctemp = int(f.read().strip()) // 1000
+        except Exception:
+            ctemp = 0
+
+        cw_str = "N/A"
+        if energy_unit is not None:
+            e2 = read_msr("0x611") & 0xffffffff
+            t2 = time.monotonic()
+            de = e2 - prev_e if e2 >= prev_e else (e2 + 4294967296 - prev_e)
+            dt = t2 - prev_t
+            if dt > 0:
+                cw_str = f"{(de * energy_unit) / dt:.1f}W"
+            prev_e, prev_t = e2, t2
+        elif rapl_prev_uj is not None and os.path.exists(RAPL_ENERGY_PATH):
+            try:
+                uj2 = int(subprocess.check_output(["sudo", "-n", "cat", RAPL_ENERGY_PATH], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip())
+                t2 = time.monotonic()
+                duj = uj2 - rapl_prev_uj
+                dt = t2 - rapl_prev_t
+                if dt > 0 and duj >= 0:
+                    cw_str = f"{(duj / 1_000_000.0) / dt:.1f}W"
+                rapl_prev_uj, rapl_prev_t = uj2, t2
+            except Exception:
+                pass
+
+        try:
+            with open("/etc/throttled.conf") as f:
+                text = f.read()
+            m_ac = re.search(r"\[AC\](.*?)(?:\[|$)", text, re.S)
+            ac = m_ac.group(1) if m_ac else text
+            pl1 = re.search(r"^\s*PL1_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            pl2 = re.search(r"^\s*PL2_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            tdp = f"{pl1}/{pl2}W"
+        except Exception:
+            try:
+                p0 = int(open("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw").read().strip()) // 1_000_000
+                p1_f = "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
+                p1 = int(open(p1_f).read().strip()) // 1_000_000 if os.path.exists(p1_f) else p0
+                tdp = f"{p0}/{p1}W"
+            except Exception:
+                tdp = "?"
+
+        gpu_line = f'<span foreground="{LBL}">GPU</span>  <span foreground="#aaaaaa">sleep</span>'
+        is_suspended = False
+        if NV_STATUS_PATH and os.path.exists(NV_STATUS_PATH):
+            with open(NV_STATUS_PATH) as f:
+                if f.read().strip() == "suspended":
+                    is_suspended = True
+
+        if not is_suspended:
+            try:
+                out = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total", "--format=csv,noheader,nounits"],
+                    stderr=subprocess.DEVNULL, timeout=1.2
+                ).decode().strip().splitlines()[0]
+                gutil, gtemp, gpwr, vused, vtot = [x.strip() for x in out.split(",")]
+                pwr_s = f" {float(gpwr):.1f}W" if gpwr.replace(".", "", 1).isdigit() else ""
+                vram_str = f" | {float(vused)/1024:.1f}/{float(vtot)/1024:.1f}G" if (vused.replace(".", "", 1).isdigit() and vtot.replace(".", "", 1).isdigit()) else ""
+                gpu_line = f'<span foreground="{LBL}">GPU</span>  <span foreground="{VAL}">{gtemp}°C {gutil}%{pwr_s}{vram_str}</span>'
+            except Exception:
+                found_drm = False
+                for card in sorted(glob.glob("/sys/class/drm/card[0-9]"), key=lambda c: 0 if os.path.exists(f"{c}/device/mem_info_vram_used") else 1):
+                    dev_d = f"{card}/device"
+                    busy_f = f"{dev_d}/gpu_busy_percent"
+                    hw_temps = glob.glob(f"{dev_d}/hwmon/hwmon*/temp1_input")
+                    vu_f, vt_f = f"{dev_d}/mem_info_vram_used", f"{dev_d}/mem_info_vram_total"
+                    if os.path.exists(vu_f) or os.path.exists(busy_f) or hw_temps:
+                        gt = int(open(hw_temps[0]).read().strip()) // 1000 if hw_temps else ctemp
+                        gu = int(open(busy_f).read().strip()) if os.path.exists(busy_f) else 0
+                        if os.path.exists(vu_f) and os.path.exists(vt_f):
+                            vu_g = int(open(vu_f).read().strip()) / (1024**3)
+                            vt_g = int(open(vt_f).read().strip()) / (1024**3)
+                            vram_s = f" | {vu_g:.1f}/{vt_g:.1f}G"
+                        else:
+                            # Для встроенной графики Intel (Shared VRAM = 50% от RAM)
+                            tot_mb = int([l.split()[1] for l in open("/proc/meminfo") if l.startswith("MemTotal:")][0]) // 1024
+                            sh_mb = int([l.split()[1] for l in open("/proc/meminfo") if l.startswith("Shmem:")][0]) // 1024
+                            vram_s = f" | {sh_mb/1024:.1f}/{(tot_mb//2)/1024:.1f}G"
+                        gpu_line = f'<span foreground="{LBL}">GPU</span>  <span foreground="{VAL}">{gt}°C {gu}%{vram_s}</span>'
+                        found_drm = True
+                        break
+                if not found_drm:
+                    gpu_line = f'<span foreground="{LBL}">GPU</span>  <span foreground="{VAL}">N/A</span>'
+
+        ram_str = get_ram_usage()
+
+        import json
+        try:
+            hcfg = json.load(open(os.path.expanduser("~/.config/reimsbuntu/hud_cfg.json"), encoding="utf-8"))
+        except Exception:
+            hcfg = {}
+        try:
+            _ha = float(hcfg.get("opacity", open(os.path.expanduser("~/.config/reimsbuntu/hud_opacity")).read().strip()))
+        except Exception:
+            _ha = 0.60
+
+        fsize = int(hcfg.get("font_size", 12))
+        if getattr(update, "_last_fsize", None) != fsize:
+            style_provider.load_from_data(f"window, label {{ background-color: rgba(0,0,0,0); background-image: none; border: none; box-shadow: none; }} label {{ font-family: Monospace; font-size: {fsize}px; font-weight: bold; opacity: 1.0; text-shadow: 1px 1px 1px rgba(0,0,0,0.70), -1px -1px 1px rgba(0,0,0,0.55); }}".encode())
+            update._last_fsize = fsize
+
+        fps_color = "#66ff66" if _current_fps >= 45 else ("#ffcc00" if _current_fps >= 25 else "#ff5555")
+        lines = []
+        if hcfg.get("show_gpu", True):
+            lines.append(gpu_line)
+        if hcfg.get("show_cpu", True):
+            lines.append(f'<span foreground="{LBL}">CPU</span>  <span foreground="{VAL}">{ctemp}°C  {cw_str}</span>')
+        if hcfg.get("show_ram", True):
+            lines.append(f'<span foreground="{LBL}">RAM</span>  <span foreground="{VAL}">{ram_str}</span>')
+        if hcfg.get("show_clk", True):
+            lines.append(f'<span foreground="{LBL}">CLK</span>  <span foreground="{VAL}">{mhz} MHz</span>')
+        if hcfg.get("show_tdp", True):
+            lines.append(f'<span foreground="{LBL}">TDP</span>  <span foreground="{VAL}">{tdp}</span>  <span foreground="{LBL}">TB:</span>{tb_markup}')
+        _ft = dict(_fan_telem)
+        if _ft.get("cpu_rpm", 0) == 0 and _ft.get("gpu_rpm", 0) == 0:
+            try:
+                _ft = json.load(open("/tmp/reimsbuntu_telem.json"))
+            except Exception:
+                pass
+        if _ft.get("cpu_rpm", 0) == 0:
+            for fp in sorted(glob.glob("/sys/class/hwmon/hwmon*/fan1_input")):
+                try:
+                    v = int(open(fp).read().strip())
+                    if v >= 0:
+                        _ft["cpu_rpm"] = v
+                        pw = fp.replace("fan1_input", "pwm1")
+                        if os.path.exists(pw):
+                            _ft["cpu_duty"] = round(int(open(pw).read().strip()) * 100 / 255)
+                        break
+                except Exception:
+                    pass
+        if _ft.get("gpu_rpm", 0) == 0:
+            # 1. Ищем fan1_input внутри hwmon видеокарты (amdgpu / nouveau) или fan2_input на плате
+            for hw in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+                try:
+                    nm = open(f"{hw}/name").read().strip().lower()
+                    if nm in ("amdgpu", "nouveau", "radeon") and os.path.exists(f"{hw}/fan1_input"):
+                        _ft["gpu_rpm"] = int(open(f"{hw}/fan1_input").read().strip())
+                        if os.path.exists(f"{hw}/pwm1"):
+                            _ft["gpu_duty"] = round(int(open(f"{hw}/pwm1").read().strip()) * 100 / 255)
+                        break
+                except Exception:
+                    pass
+            if _ft.get("gpu_rpm", 0) == 0:
+                for fp in sorted(glob.glob("/sys/class/hwmon/hwmon*/fan2_input")):
+                    try:
+                        v = int(open(fp).read().strip())
+                        if v >= 0:
+                            _ft["gpu_rpm"] = v
+                            pw = fp.replace("fan2_input", "pwm2")
+                            if os.path.exists(pw):
+                                _ft["gpu_duty"] = round(int(open(pw).read().strip()) * 100 / 255)
+                            break
+                    except Exception:
+                        pass
+            if _ft.get("gpu_rpm", 0) == 0 and _ft.get("gpu_duty", 0) == 0 and not is_suspended:
+                try:
+                    fs = subprocess.check_output(["nvidia-smi", "--query-gpu=fan.speed", "--format=csv,noheader,nounits"], stderr=subprocess.DEVNULL, timeout=0.6).decode().strip().splitlines()[0].strip()
+                    if fs.isdigit():
+                        _ft["gpu_duty"] = int(fs)
+                except Exception:
+                    pass
+        if hcfg.get("show_fan_cpu", False):
+            lines.append(f'<span foreground="{LBL}">FAN CPU</span>  <span foreground="{VAL}">{_ft.get("cpu_rpm", 0)} RPM ({_ft.get("cpu_duty", 0)}%)</span>')
+        if hcfg.get("show_fan_gpu", False):
+            lines.append(f'<span foreground="{LBL}">FAN GPU</span>  <span foreground="{VAL}">{_ft.get("gpu_rpm", 0)} RPM ({_ft.get("gpu_duty", 0)}%)</span>')
+        if hcfg.get("show_bat", False):
+            lines.append(f'<span foreground="{LBL}">BAT</span>  <span foreground="{VAL}">{get_bat_str()}</span>')
+        if hcfg.get("show_net", False):
+            lines.append(f'<span foreground="{LBL}">NET</span>  <span foreground="{VAL}">{get_net_speed()}</span>')
+        if hcfg.get("show_vm_ram", True):
+            lines.append(f'<span foreground="{LBL}">VM</span>   <span foreground="{VAL}">{get_vm_ram_str()}</span>')
+        if hcfg.get("show_zram", False):
+            lines.append(f'<span foreground="{LBL}">ZRAM</span> <span foreground="{VAL}">{get_zram_str()}</span>')
+        if hcfg.get("show_swap", False):
+            lines.append(f'<span foreground="{LBL}">SWAP</span> <span foreground="{VAL}">{get_swap_str()}</span>')
+        if hcfg.get("show_fps", True):
+            lines.append(f'<span foreground="{LBL}">FPS</span>  <span foreground="{fps_color}">{_current_fps}</span>')
+        if not lines:
+            lines.append(f'<span foreground="{LBL}">HUD</span>')
+
+        label.set_opacity(max(0.15, min(1.0, _ha)))
+        label.set_markup("\n".join(lines))
+
+        pos = hcfg.get("pos", "tl")
+        ox = int(hcfg.get("offset_x", 0))
+        oy = int(hcfg.get("offset_y", 0))
+        sw, sh = screen.get_width(), screen.get_height()
+        _, w_nat = label.get_preferred_width()
+        _, h_nat = label.get_preferred_height()
+        if pos == "tr":
+            bx, by = max(8, sw - w_nat - 12), 18
+        elif pos == "bl":
+            bx, by = 8, max(18, sh - h_nat - 36)
+        elif pos == "br":
+            bx, by = max(8, sw - w_nat - 12), max(18, sh - h_nat - 36)
+        else:
+            bx, by = 8, 18
+        win.move(max(0, bx + ox), max(0, by + oy))
+
+        gdk_win = win.get_window()
+        if gdk_win:
+            _apply_x11_clickthrough(gdk_win)
+            gdk_win.raise_()
+    except Exception as ex:
+        label.set_text(f"Err: {ex}")
+    return True
+
+update()
+GLib.timeout_add(1000, update)
+win.show_all()
+if win.get_window():
+    _apply_x11_clickthrough(win.get_window())
+Gtk.main()

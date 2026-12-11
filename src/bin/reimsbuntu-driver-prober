@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+import glob, json, os, shutil, subprocess, sys, time
+
+LOG = "/var/log/reimsbuntu-driver-prober.log"
+QUEUE_FILE = "/etc/reimsbuntu/postboot_driver_queue.json"
+STATUS_FILE = "/tmp/reimsbuntu_prober_status.json"
+FIRST_DONE = "/var/lib/reimsbuntu/first_boot_probed.done"
+BACKUP_DIR = "/var/backups/reimsbuntu-last"
+APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+
+def log(msg: str):
+    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+def set_ui_status(state: str, msg: str):
+    try:
+        with open(STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"state": state, "message": msg}, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+def has_internet() -> bool:
+    for _ in range(5):
+        if subprocess.call(["ping", "-c1", "-W2", "1.1.1.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            return True
+        time.sleep(1)
+    return False
+
+def create_backup():
+    set_ui_status("updating", "Создание резервной копии перед обновлением...")
+    log("[BACKUP] Создаём точку отката в /var/backups/reimsbuntu-last...")
+    try:
+        shutil.rmtree(BACKUP_DIR, ignore_errors=True)
+        os.makedirs(f"{BACKUP_DIR}/bin", exist_ok=True)
+        os.makedirs(f"{BACKUP_DIR}/etc", exist_ok=True)
+        for f_src in ("/etc/throttled.conf", "/etc/modules-load.d/reimsbuntu-hwmon.conf", "/etc/tmpfiles.d/reimsbuntu-sleep.conf"):
+            if os.path.exists(f_src):
+                shutil.copy2(f_src, f"{BACKUP_DIR}/etc/{os.path.basename(f_src)}")
+        for b_name in ("reims-ctl", "reims-restore", "reims-util", "cpu-hud"):
+            b_src = f"/usr/local/bin/{b_name}"
+            if os.path.exists(b_src):
+                shutil.copy2(b_src, f"{BACKUP_DIR}/bin/{b_name}")
+        if os.path.isdir("/opt/throttled"):
+            shutil.copytree("/opt/throttled", f"{BACKUP_DIR}/opt_throttled", dirs_exist_ok=True)
+        log("[BACKUP] ✔ Резервная копия сохранена.")
+    except Exception as e:
+        log(f"[BACKUP] ⚠ Предупреждение: {e}")
+
+def rollback_from_backup():
+    if not os.path.isdir(BACKUP_DIR):
+        set_ui_status("offline", "Резервная копия не найдена")
+        log("[ROLLBACK] ✖ Каталог /var/backups/reimsbuntu-last отсутствует.")
+        return
+    set_ui_status("updating", "Восстановление служб и конфигов из бэкапа...")
+    log("[ROLLBACK] Начинаем откат из /var/backups/reimsbuntu-last...")
+    try:
+        for fname in os.listdir(f"{BACKUP_DIR}/etc"):
+            dst_dir = "/etc/modules-load.d" if "hwmon" in fname else ("/etc/tmpfiles.d" if "sleep" in fname else "/etc")
+            os.makedirs(dst_dir, exist_ok=True)
+            shutil.copy2(f"{BACKUP_DIR}/etc/{fname}", f"{dst_dir}/{fname}")
+        for bname in os.listdir(f"{BACKUP_DIR}/bin"):
+            shutil.copy2(f"{BACKUP_DIR}/bin/{bname}", f"/usr/local/bin/{bname}")
+            os.chmod(f"/usr/local/bin/{bname}", 0o755)
+        if os.path.isdir(f"{BACKUP_DIR}/opt_throttled"):
+            shutil.rmtree("/opt/throttled", ignore_errors=True)
+            shutil.copytree(f"{BACKUP_DIR}/opt_throttled", "/opt/throttled", dirs_exist_ok=True)
+        for svc in ("throttled", "power-profiles-daemon", "gigactl", "reimsbuntud"):
+            subprocess.call(["systemctl", "restart", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log("[ROLLBACK] ✔ Система восстановлена из последнего бэкапа!")
+        set_ui_status("ok", "✔ Откат из бэкапа выполнен")
+    except Exception as e:
+        log(f"[ROLLBACK] ✖ Ошибка отката: {e}")
+        set_ui_status("offline", f"Ошибка отката: {e}")
+def ensure_base_tools() -> bool:
+    req = {"brightnessctl": "brightnessctl", "ddcutil": "ddcutil", "redshift": "redshift", "powerprofilesctl": "power-profiles-daemon"}
+    subprocess.call(["modprobe", "i2c-dev"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    missing = [pkg for b, pkg in req.items() if shutil.which(b) is None]
+    if not missing:
+        log("[BASE-TOOLS] ✔ Все базовые утилиты установлены.")
+        return True
+    if not has_internet():
+        set_ui_status("offline", f"Подключите Wi-Fi для установки: {', '.join(missing)}")
+        raise SystemExit(1)
+    set_ui_status("probing", f"Установка утилит: {', '.join(missing)}...")
+    subprocess.call(["bash", "-c", "grep -q nameserver /etc/resolv.conf || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf"])
+    subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if subprocess.call(["apt-get", "install", "-y", "--no-install-recommends"] + missing, env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        log(f"[BASE-TOOLS] ✔ Установлены: {', '.join(missing)}")
+        return True
+    raise SystemExit(1)
+
+def verify_and_fix_cpu_power():
+    for m in ("msr", "intel_rapl_msr"):
+        subprocess.call(["modprobe", m], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    rapl_e = "/sys/class/powercap/intel-rapl:0/energy_uj"
+    if os.path.exists(rapl_e):
+        subprocess.call(["chmod", "0444", rapl_e], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if shutil.which("rdmsr") is None and has_internet():
+        subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", "msr-tools"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.call(["modprobe", "msr"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cpu_info = open("/proc/cpuinfo").read() if os.path.exists("/proc/cpuinfo") else ""
+    if "GenuineIntel" in cpu_info and subprocess.call(["systemctl", "is-active", "--quiet", "throttled"]) != 0:
+        if os.path.isdir("/usr/share/reimsbuntu/throttled-bundle/opt/throttled"):
+            subprocess.call(["cp", "-a", "/usr/share/reimsbuntu/throttled-bundle/opt/throttled", "/opt/throttled"])
+            subprocess.call(["cp", "-f", "/usr/share/reimsbuntu/throttled-bundle/etc/throttled.conf", "/etc/throttled.conf"])
+            subprocess.call(["cp", "-f", "/usr/share/reimsbuntu/throttled-bundle/etc/throttled.service", "/etc/systemd/system/throttled.service"])
+        subprocess.call(["systemctl", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.call(["systemctl", "enable", "--now", "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif "AuthenticAMD" in cpu_info and shutil.which("ryzenadj") is None and has_internet():
+        subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", "ryzenadj"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def verify_nvidia_working() -> bool:
+    return subprocess.call(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+def verify_and_fix_suspend():
+    mem_sleep = "/sys/power/mem_sleep"
+    if os.path.exists(mem_sleep):
+        try:
+            modes = open(mem_sleep).read().strip()
+            if "deep" in modes and "[deep]" not in modes:
+                open(mem_sleep, "w").write("deep")
+                os.makedirs("/etc/tmpfiles.d", exist_ok=True)
+                open("/etc/tmpfiles.d/reimsbuntu-sleep.conf", "w").write("w /sys/power/mem_sleep - - - - deep\n")
+                log("[SLEEP-PROBE] ✔ Активирован сон S3 (deep).")
+        except Exception:
+            pass
+    if verify_nvidia_working():
+        for svc in ("nvidia-suspend.service", "nvidia-hibernate.service", "nvidia-resume.service"):
+            subprocess.call(["systemctl", "enable", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def probe_fan_modules():
+    if glob.glob("/sys/class/hwmon/hwmon*/pwm[0-9]") or os.path.exists("/proc/acpi/ibm/fan"):
+        return
+    for mod in ("nct6775", "it87", "asus-ec-sensors", "dell-smm-hwmon", "lenovo-ymc"):
+        if subprocess.call(["modprobe", mod], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            time.sleep(0.3)
+            if glob.glob("/sys/class/hwmon/hwmon*/pwm[0-9]") or glob.glob("/sys/class/hwmon/hwmon*/fan*_input"):
+                os.makedirs("/etc/modules-load.d", exist_ok=True)
+                open("/etc/modules-load.d/reimsbuntu-hwmon.conf", "w").write(mod + "\n")
+                return
+            subprocess.call(["modprobe", "-r", mod], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def probe_nvidia_driver(q: dict):
+    if not q.get("need_nvidia_probe") or verify_nvidia_working():
+        q["need_nvidia_probe"] = 0
+        open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
+        return
+    attempts, max_att, tried = int(q.get("attempts", 0)), int(q.get("max_attempts", 3)), list(q.get("tried_pkgs", []))
+    if attempts >= max_att or not has_internet():
+        if not has_internet():
+            set_ui_status("offline", "Подключите Wi-Fi для автоподбора драйвера NVIDIA")
+            raise SystemExit(1)
+        q["need_nvidia_probe"] = 0
+        open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
+        return
+    set_ui_status("probing", f"Подбор драйвера NVIDIA ({attempts + 1}/{max_att})...")
+    subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if tried:
+        subprocess.call(["apt-get", "purge", "-y", tried[-1]], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cands = [p for p in ("nvidia-driver-570", "nvidia-driver-550", "nvidia-driver-535") if p not in tried]
+    if not cands:
+        return
+    next_pkg = cands[0]
+    rc = subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", next_pkg], env=APT_ENV)
+    tried.append(next_pkg)
+    q["tried_pkgs"], q["attempts"] = tried, attempts + 1
+    open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
+    if rc == 0:
+        set_ui_status("rebooting", f"Установлен {next_pkg} — перезагрузка...")
+        time.sleep(3)
+        subprocess.Popen(["systemctl", "reboot"])
+
+def force_update_all_services():
+    log("[UPDATE-ALL] === Запуск обновления всех служб и драйверов ===")
+    if not has_internet():
+        set_ui_status("offline", "Нет интернета: невозможно обновить службы")
+        return
+    create_backup()
+    set_ui_status("updating", "Обновление списков пакетов apt...")
+    subprocess.call(["bash", "-c", "grep -q nameserver /etc/resolv.conf || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf"])
+    subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pkgs = ["brightnessctl", "ddcutil", "redshift", "power-profiles-daemon", "msr-tools", "mesa-vulkan-drivers", "linux-firmware"]
+    set_ui_status("updating", "Обновление драйверов и системных утилит...")
+    subprocess.call(["apt-get", "install", "-y", "--only-upgrade", "--no-install-recommends"] + pkgs, env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.path.isdir("/opt/throttled"):
+        subprocess.call(["systemctl", "restart", "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if shutil.which("reims-ctl"):
+        subprocess.call(["reims-ctl", "self-update"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for svc in ("power-profiles-daemon", "gigactl", "reimsbuntud"):
+        subprocess.call(["systemctl", "restart", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ensure_base_tools()
+    verify_and_fix_cpu_power()
+    verify_and_fix_suspend()
+    log("[UPDATE-ALL] ✔ Все службы и драйверы успешно обновлены!")
+    set_ui_status("ok", "✔ Все службы и драйверы успешно обновлены")
+
+def main():
+    if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
+        return
+    if os.path.exists(FIRST_DONE) and not os.path.exists(QUEUE_FILE):
+        return
+    set_ui_status("probing", "Первичная настройка драйверов и служб...")
+    log("[FIRST-BOOT] Запуск первичной проверки драйверов...")
+    ensure_base_tools()
+    verify_and_fix_cpu_power()
+    verify_and_fix_suspend()
+    probe_fan_modules()
+    if os.path.exists(QUEUE_FILE):
+        try:
+            probe_nvidia_driver(json.load(open(QUEUE_FILE, encoding="utf-8")))
+        except SystemExit:
+            raise
+        except Exception:
+            pass
+    os.makedirs(os.path.dirname(FIRST_DONE), exist_ok=True)
+    open(FIRST_DONE, "w").write("1")
+    log("[FIRST-BOOT] ✔ Первичная настройка драйверов завершена.")
+    set_ui_status("ok", "✔ Первичная настройка драйверов завершена")
+
+if __name__ == "__main__":
+    if os.environ.get("REIMS_INHIBITED") != "1" and shutil.which("systemd-inhibit"):
+        env = dict(os.environ, REIMS_INHIBITED="1")
+        raise SystemExit(subprocess.call(["systemd-inhibit", "--what=shutdown:sleep", "--who=ReimsbuntuDriverProber", "--why=Updating drivers", "--mode=block", "/usr/bin/python3", __file__] + sys.argv[1:], env=env))
+    if "--force-update" in sys.argv:
+        force_update_all_services()
+    elif "--rollback" in sys.argv:
+        rollback_from_backup()
+    else:
+        main()

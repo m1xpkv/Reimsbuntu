@@ -1,0 +1,2717 @@
+"""The main window: the Overview, and the navigation host for screen two.
+
+Layout follows DESIGN.md, top-to-bottom, beginner-first: the verification
+banner, the live-state hero, the fan-profile row, then the keyboard light.
+``Custom…`` opens the curve editor (:mod:`curve_page`) through an
+``Adw.NavigationView``, which supplies the "back to overview" affordance. A
+``manual`` override has no button of its own, so it is named in the "Now:" label
+rather than leaving the row silently blank.
+
+Two rules the wiring depends on:
+
+* every control reflects the **daemon's** state, not its own — user actions are
+  echoed locally for instant feedback, then corrected by the property change the
+  daemon broadcasts, so a refused write never leaves a lying UI;
+* while applying daemon state we set ``_syncing``, because programmatically
+  moving a switch or slider fires the same signal a click does and would bounce
+  straight back to the daemon.
+"""
+from __future__ import annotations
+import glob
+import json
+import time
+
+import math
+
+import os
+import re
+import subprocess
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Adw", "1")
+from .i18n import tr, get_lang, set_lang
+from gi.repository import Adw, Gdk, GLib, Gtk              
+
+from . import hw_backend, palette, profiles, temperature, turbo              
+from .client import DaemonClient, Telemetry              
+from .curve_page import CurvePage              
+from .gauge import TempGauge              
+from .banner import banner as banner_for
+from .model import Model, Support              
+from .preview import KeyboardPreview              
+
+_BRIGHTNESS_DEBOUNCE_MS = 180
+
+def _rpm(value: int) -> str:
+
+    return f"{value:,}".replace(",", " ")
+
+def _rgb_from_rgba(rgba: Gdk.RGBA) -> tuple[int, int, int]:
+    return (round(rgba.red * 255), round(rgba.green * 255), round(rgba.blue * 255))
+
+def _section_title(text: str) -> Gtk.Label:
+    label = Gtk.Label(label=text, xalign=0.0)
+    label.add_css_class("sec")
+    return label
+
+class OverviewWindow(Adw.ApplicationWindow):
+    __gtype_name__ = "ReimsbuntuOverviewWindow"
+
+    def __init__(self, app: Adw.Application, model: Model) -> None:
+        super().__init__(application=app)
+        self.set_title("Reimsbuntu")
+        self.set_resizable(True)
+        try:
+            disp = Gdk.Display.get_default()
+            mons = disp.get_monitors() if disp else None
+            if mons and mons.get_n_items() > 0:
+                geo = mons.get_item(0).get_geometry()
+                if geo.width > 0 and geo.height > 0:
+                    self.set_default_size(geo.width, geo.height)
+            else:
+                self.set_default_size(1280, 800)
+        except Exception:
+            self.set_default_size(1280, 800)
+        self.maximize()
+        GLib.idle_add(self.maximize)
+
+        self._model = model
+        self._syncing = False
+        self._brightness_source = 0
+        self._pending_brightness: int | None = None
+
+        self._last_profile: str | None = None
+        self._resync_source = 0
+        self._controls: list[Gtk.Widget] = []
+
+        self._client = DaemonClient(on_telemetry=self._on_telemetry,
+                                    on_availability=self._on_availability,
+                                    on_state=self._sync_from_daemon,
+                                    on_error=self.show_error)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        content.set_margin_top(20)
+        content.set_margin_bottom(20)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.append(self._build_banner(model))
+        content.append(self._build_hero())
+        content.append(Gtk.Separator())
+        content.append(self._build_profiles())
+        content.append(self._build_tdp_panel())
+        content.append(Gtk.Separator())
+        content.append(self._build_hud_config_panel())
+        ts_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ts_lbl = _section_title(tr("CPU Telemetry"))
+        ts_lbl.set_hexpand(True)
+        self._ts_paused = False
+        self._btn_ts_pause = Gtk.Button(label=tr("⏸ Пауза"))
+        self._btn_ts_pause.set_valign(Gtk.Align.CENTER)
+        self._btn_ts_pause.connect("clicked", self._on_ts_pause_toggle)
+        ts_hdr.append(ts_lbl)
+        ts_hdr.append(self._btn_ts_pause)
+        content.append(ts_hdr)
+        content.append(self._build_ts_box())
+        content.append(self._build_keyboard())
+
+        content.set_hexpand(True)
+        main_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        main_split.append(self._build_left_panel())
+        main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        main_split.append(content)
+        main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        main_split.append(self._build_side_panel())
+        clamp = Adw.Clamp(maximum_size=1920, tightening_threshold=1920, child=main_split)
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                      child=clamp, vexpand=True)
+
+        overlay = Gtk.Overlay(child=scroller)
+        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.END)
+        pwr_box.set_margin_start(16)
+        pwr_box.set_margin_bottom(14)
+
+        _pwr_prov = Gtk.CssProvider()
+        _pwr_prov.load_from_string("""
+            button.pwr-off { background-image: none; background-color: rgba(255, 69, 58, 0.32); color: #ff453a; border: 1px solid rgba(255, 69, 58, 0.75); }
+            button.pwr-off:hover { background-image: none; background-color: rgba(255, 69, 58, 0.52); }
+            button.pwr-reb { background-image: none; background-color: rgba(255, 159, 10, 0.32); color: #ff9f0a; border: 1px solid rgba(255, 159, 10, 0.75); }
+            button.pwr-reb:hover { background-image: none; background-color: rgba(255, 159, 10, 0.52); }
+            button.pwr-hib { background-image: none; background-color: rgba(48, 209, 88, 0.25); color: #30d158; border: 1px solid rgba(48, 209, 88, 0.65); }
+            button.pwr-hib:hover { background-image: none; background-color: rgba(48, 209, 88, 0.45); }
+        """)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _pwr_prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
+
+        btn_off = Gtk.Button(icon_name="system-shutdown-symbolic", tooltip_text=tr("Выключить компьютер / ноутбук"))
+        btn_off.add_css_class("pwr-off")
+        btn_off.set_size_request(38, 38)
+        btn_off.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl poweroff || sudo -n systemctl poweroff || sudo -n poweroff"]))
+        pwr_box.append(btn_off)
+
+        btn_reb = Gtk.Button(label="↻", tooltip_text=tr("Перезагрузить ноутбук"))
+        btn_reb.add_css_class("pwr-reb")
+        btn_reb.set_size_request(38, 38)
+        btn_reb.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl reboot || sudo -n systemctl reboot || sudo -n reboot"]))
+        pwr_box.append(btn_reb)
+
+        btn_hib = Gtk.Button(label="🌙", tooltip_text=tr("Спящий режим"))
+        btn_hib.add_css_class("pwr-hib")
+        btn_hib.set_size_request(38, 38)
+        btn_hib.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl suspend || sudo -n systemctl suspend"]))
+        pwr_box.append(btn_hib)
+
+        overlay.add_overlay(pwr_box)
+        toolbar = Adw.ToolbarView()
+        hdr = Adw.HeaderBar()
+        hdr.set_show_title(False)
+        hdr.set_decoration_layout("close,minimize,maximize:")
+        hdr.set_show_start_title_buttons(False)
+        hdr.set_show_end_title_buttons(False)
+        self._main_hdr = hdr
+        brand_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        brand_box.set_margin_start(10)
+        lbl_brand = Gtk.Label(label="Reimsbuntu")
+        lbl_brand.add_css_class("heading")
+        lbl_author = Gtk.Label(label="by maxpkv")
+        lbl_author.add_css_class("dim-label")
+        brand_box.append(lbl_brand)
+        brand_box.append(lbl_author)
+        hdr.pack_start(brand_box)
+
+        self._lbl_sys_clock = Gtk.Label(label="")
+        self._lbl_sys_clock.add_css_class("numeric")
+        self._lbl_sys_clock.set_margin_start(14)
+        hdr.pack_start(self._lbl_sys_clock)
+
+        self._tray_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._tray_box.set_margin_start(14)
+        self._tray_box.set_valign(Gtk.Align.CENTER)
+        hdr.pack_start(self._tray_box)
+        self._services_updating = False
+        hdr.pack_end(self._build_settings_btn())
+        hdr.pack_end(self._build_tgpu_btn())
+        hdr.pack_end(self._build_turbo_btn())
+        hdr.pack_end(self._build_hud_btn())
+        hdr.pack_end(self._build_reims_cli_btn())
+        hdr.pack_end(self._build_cmd_top_btn())
+        hdr.pack_end(self._build_browser_top_btn())
+        hdr.pack_end(self._build_header_brightness())
+        toolbar.add_top_bar(hdr)
+        toolbar.set_content(overlay)
+
+        overview = Adw.NavigationPage(title="Reimsbuntu", tag="overview",
+                                      child=toolbar)
+        self._curve_page = CurvePage(self._client)
+        self._nav = Adw.NavigationView()
+        self._nav.add(overview)
+        self._nav.add(self._curve_page)
+
+        self._toasts = Adw.ToastOverlay(child=self._nav)
+        self.set_content(self._toasts)
+        self._apply_saved_ui_prefs()
+
+        self._update_sensitivity()
+        self.connect("close-request", self._on_close)
+        self._client.start()
+
+    def _default_tdp_presets(self) -> list:
+        return []
+
+    def _load_tdp_presets(self) -> list:
+        import json
+        cfg = os.path.expanduser("~/.config/reimsbuntu/tdp_presets.json")
+        if os.path.exists(cfg):
+            try:
+                data = json.load(open(cfg, encoding="utf-8"))
+                if isinstance(data, list) and data:
+                    return data
+            except Exception:
+                pass
+        items = self._default_tdp_presets()
+        old_cfg = os.path.expanduser("~/.config/reimsbuntu/custom_tdp.json")
+        if os.path.exists(old_cfg):
+            try:
+                for x in json.load(open(old_cfg, encoding="utf-8")):
+                    if not any(int(i["pl1"]) == int(x["pl1"]) and int(i["pl2"]) == int(x["pl2"]) for i in items):
+                        items.append({"pl1": int(x["pl1"]), "pl2": int(x["pl2"]), "name": x.get("name") or "Custom"})
+            except Exception:
+                pass
+        self._save_tdp_presets(items)
+        return items
+
+    def _save_tdp_presets(self, items: list) -> None:
+        import json
+        cfg_dir = os.path.expanduser("~/.config/reimsbuntu")
+        os.makedirs(cfg_dir, exist_ok=True)
+        with open(f"{cfg_dir}/tdp_presets.json", "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
+
+    def _rebuild_tdp_grid(self) -> None:
+        child = self._tdp_grid_box.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self._tdp_grid_box.remove(child)
+            child = nxt
+
+        self._tdp_btns = {}
+        items = self._load_tdp_presets()
+        edit_mode = getattr(self, "_tdp_edit_mode", False)
+
+        for i in range(0, len(items), 3):
+            btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+            for idx in range(i, min(i + 3, len(items))):
+                it = items[idx]
+                pl1, pl2 = int(it["pl1"]), int(it["pl2"])
+                name = it.get("name") or "Custom"
+                key = f"{pl1}/{pl2}"
+                title = f"{name} ({pl1}/{pl2}W)"
+                cmd = f"/usr/local/bin/tdp-{pl1}-{pl2}"
+
+                btn = Gtk.Button(label=title, hexpand=True)
+                btn.connect("clicked", self._on_tdp_clicked, key, cmd)
+                self._tdp_btns[key] = btn
+
+                if edit_mode:
+                    ov = Gtk.Overlay(child=btn)
+                    bdel = Gtk.Button(label="×", tooltip_text=f"Delete {title}" if get_lang() == "en" else f"Удалить {title}")
+                    bdel.add_css_class("destructive-action")
+                    bdel.set_halign(Gtk.Align.END)
+                    bdel.set_valign(Gtk.Align.START)
+                    bdel.set_margin_top(2)
+                    bdel.set_margin_end(2)
+                    bdel.set_size_request(20, 20)
+                    def _on_del(_b, del_idx=idx):
+                        cur = self._load_tdp_presets()
+                        if 0 <= del_idx < len(cur):
+                            cur.pop(del_idx)
+                            self._save_tdp_presets(cur)
+                            self._rebuild_tdp_grid()
+                            self._refresh_tdp_ui()
+                    bdel.connect("clicked", _on_del)
+                    ov.add_overlay(bdel)
+                    btn_box.append(ov)
+                else:
+                    btn_box.append(btn)
+            self._tdp_grid_box.append(btn_box)
+
+    def _build_add_tdp_btn(self) -> Gtk.MenuButton:
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        pbox.set_margin_top(10)
+        pbox.set_margin_bottom(10)
+        pbox.set_margin_start(10)
+        pbox.set_margin_end(10)
+
+        pbox.append(Gtk.Label(label=tr("Новый профиль мощности"), xalign=0.0))
+
+        ent_name = Gtk.Entry(placeholder_text=tr("Название (напр. Render)"))
+        pbox.append(ent_name)
+
+        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row1.append(Gtk.Label(label=tr("PL1 (длительный, Вт):"), xalign=0.0, hexpand=True))
+        sp_pl1 = Gtk.SpinButton.new_with_range(10, 90, 1)
+        sp_pl1.set_value(38)
+        row1.append(sp_pl1)
+        pbox.append(row1)
+
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row2.append(Gtk.Label(label=tr("PL2 (буст, Вт):"), xalign=0.0, hexpand=True))
+        sp_pl2 = Gtk.SpinButton.new_with_range(10, 100, 1)
+        sp_pl2.set_value(50)
+        row2.append(sp_pl2)
+        pbox.append(row2)
+
+        pop = Gtk.Popover(child=pbox)
+        pop.set_has_arrow(False)
+
+        def _on_create(_b):
+            pl1 = int(sp_pl1.get_value())
+            pl2 = int(sp_pl2.get_value())
+            name = ent_name.get_text().strip() or "Custom"
+            script_path = f"/usr/local/bin/tdp-{pl1}-{pl2}"
+            if os.path.exists("/usr/local/bin/tdp-35-44"):
+                py_mk = (
+                    f"base=open('/usr/local/bin/tdp-35-44').read();"
+                    f"out=base.replace('35','{pl1}').replace('44','{pl2}');"
+                    f"open('{script_path}','w').write(out);"
+                    f"import os; os.chmod('{script_path}', 0o755)"
+                )
+                subprocess.call(["sudo", "-n", "python3", "-c", py_mk])
+            items = [x for x in self._load_tdp_presets() if not (int(x["pl1"]) == pl1 and int(x["pl2"]) == pl2)]
+            items.insert(0, {"pl1": pl1, "pl2": pl2, "name": name})
+            self._save_tdp_presets(items)
+            self._rebuild_tdp_grid()
+            self._on_tdp_clicked(None, f"{pl1}/{pl2}", script_path)
+            pop.popdown()
+
+        btn_create = Gtk.Button(label=tr("Создать и применить"))
+        btn_create.add_css_class("suggested-action")
+        btn_create.connect("clicked", _on_create)
+        pbox.append(btn_create)
+
+        btn_reset = Gtk.Button(label=tr("Сбросить стандартные"))
+        def _on_reset(_b):
+            self._save_tdp_presets(self._default_tdp_presets())
+            self._rebuild_tdp_grid()
+            self._refresh_tdp_ui()
+            pop.popdown()
+        btn_reset.connect("clicked", _on_reset)
+        pbox.append(btn_reset)
+
+        mbtn = Gtk.MenuButton(label=tr("+ Пресет"), popover=pop, tooltip_text=tr("Добавить свой лимит мощности PL1/PL2"))
+        return mbtn
+
+    def _load_hud_cfg(self) -> dict:
+        import json
+        cfg = os.path.expanduser("~/.config/reimsbuntu/hud_cfg.json")
+        try:
+            d = json.load(open(cfg, encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+        try:
+            op = float(open(os.path.expanduser("~/.config/reimsbuntu/hud_opacity")).read().strip())
+        except Exception:
+            op = 0.60
+        return {"opacity": op, "font_size": 12, "pos": "tl", "show_gpu": True, "show_cpu": True, "show_ram": True, "show_clk": True, "show_tdp": True, "show_fps": True}
+
+    def _save_hud_cfg(self, d: dict) -> None:
+        import json
+        cdir = os.path.expanduser("~/.config/reimsbuntu")
+        os.makedirs(cdir, exist_ok=True)
+        with open(f"{cdir}/hud_cfg.json", "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2)
+        with open(f"{cdir}/hud_opacity", "w", encoding="utf-8") as f:
+            f.write(f"{float(d.get('opacity', 0.60)):.2f}")
+
+    def _build_hud_config_panel(self) -> Gtk.Box:
+        en = get_lang() == "en"
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header.append(_section_title("Corner HUD Overlay" if en else "Настройка углового HUD"))
+
+        cfg = self._load_hud_cfg()
+
+        lbl_op = Gtk.Label(label=f"{int(round(cfg.get('opacity', 0.6) * 100))}%", halign=Gtk.Align.END, hexpand=True)
+        lbl_op.add_css_class("dim-label")
+        header.append(lbl_op)
+        box.append(header)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.add_css_class("card")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        inner.set_margin_top(10)
+        inner.set_margin_bottom(10)
+        inner.set_margin_start(12)
+        inner.set_margin_end(12)
+
+        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row1.append(Gtk.Label(label="Position:" if en else "Угол:"))
+        pos_keys = ["tl", "tr", "bl", "br"]
+        pos_names = ["↖ Top-Left", "↗ Top-Right", "↙ Bottom-Left", "↘ Bottom-Right"] if en else ["↖ Верх-Лево", "↗ Верх-Право", "↙ Низ-Лево", "↘ Низ-Право"]
+        dd_pos = Gtk.DropDown.new_from_strings(pos_names)
+        cur_pos = cfg.get("pos", "tl")
+        dd_pos.set_selected(pos_keys.index(cur_pos) if cur_pos in pos_keys else 0)
+        def _on_pos(dd, _ps):
+            d = self._load_hud_cfg()
+            d["pos"] = pos_keys[dd.get_selected()]
+            self._save_hud_cfg(d)
+        dd_pos.connect("notify::selected", _on_pos)
+        row1.append(dd_pos)
+
+        row1.append(Gtk.Label(label="X:"))
+        sp_ox = Gtk.SpinButton.new_with_range(-500, 500, 5)
+        sp_ox.set_value(int(cfg.get("offset_x", 0)))
+        def _on_ox(sp):
+            d = self._load_hud_cfg()
+            d["offset_x"] = int(sp.get_value())
+            self._save_hud_cfg(d)
+        sp_ox.connect("value-changed", _on_ox)
+        row1.append(sp_ox)
+
+        row1.append(Gtk.Label(label="Y:"))
+        sp_oy = Gtk.SpinButton.new_with_range(-500, 500, 5)
+        sp_oy.set_value(int(cfg.get("offset_y", 0)))
+        def _on_oy(sp):
+            d = self._load_hud_cfg()
+            d["offset_y"] = int(sp.get_value())
+            self._save_hud_cfg(d)
+        sp_oy.connect("value-changed", _on_oy)
+        row1.append(sp_oy)
+
+        row1.append(Gtk.Label(label="Size:" if en else "Шрифт:"))
+        sp_sz = Gtk.SpinButton.new_with_range(9, 20, 1)
+        sp_sz.set_value(int(cfg.get("font_size", 12)))
+        def _on_sz(sp):
+            d = self._load_hud_cfg()
+            d["font_size"] = int(sp.get_value())
+            self._save_hud_cfg(d)
+        sp_sz.connect("value-changed", _on_sz)
+        row1.append(sp_sz)
+
+        row1.append(Gtk.Label(label="Opacity:" if en else "Яркость:"))
+        sc_op = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.15, 1.00, 0.05)
+        sc_op.set_hexpand(True)
+        sc_op.set_draw_value(False)
+        sc_op.set_value(float(cfg.get("opacity", 0.60)))
+        def _on_op(sc):
+            v = sc.get_value()
+            lbl_op.set_text(f"{int(round(v * 100))}%")
+            d = self._load_hud_cfg()
+            d["opacity"] = round(v, 2)
+            self._save_hud_cfg(d)
+        sc_op.connect("value-changed", _on_op)
+        row1.append(sc_op)
+        inner.append(row1)
+
+        metrics_rows = [
+            [
+                ("show_gpu", "GPU", True),
+                ("show_cpu", "CPU", True),
+                ("show_ram", "RAM", True),
+                ("show_clk", "CLK", True),
+                ("show_tdp", "TDP", True),
+                ("show_fps", "FPS", True),
+            ],
+            [
+                ("show_fan_cpu", "FAN CPU", False),
+                ("show_fan_gpu", "FAN GPU", False),
+                ("show_vm_ram", "VM RAM", True),
+                ("show_bat", "BAT", False) if hw_backend.has_battery() else None,
+                ("show_net", "NET", False),
+                ("show_zram", "ZRAM", False),
+                ("show_swap", "SWAP", False),
+            ]
+        ]
+        for mrow in metrics_rows:
+            rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, homogeneous=True)
+            for item in mrow:
+                if item is None: continue
+                mkey, mlabel, mdef = item
+                chk = Gtk.CheckButton(label=mlabel, active=bool(cfg.get(mkey, mdef)))
+                def _on_chk(c, k=mkey):
+                    d = self._load_hud_cfg()
+                    d[k] = c.get_active()
+                    self._save_hud_cfg(d)
+                chk.connect("toggled", _on_chk)
+                rbox.append(chk)
+            inner.append(rbox)
+
+        card.append(inner)
+        box.append(card)
+        return box
+
+    def _build_tdp_panel(self) -> Gtk.Box:
+        self._tdp_edit_mode = False
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header.append(_section_title(tr("Power limits")))
+
+        btn_edit = Gtk.ToggleButton(label="✎", tooltip_text=tr("Режим редактирования: удалить ненужные пресеты"))
+        def _on_edit_toggled(b):
+            self._tdp_edit_mode = b.get_active()
+            if self._tdp_edit_mode:
+                b.add_css_class("suggested-action")
+            else:
+                b.remove_css_class("suggested-action")
+            self._rebuild_tdp_grid()
+            self._refresh_tdp_ui()
+        btn_edit.connect("toggled", _on_edit_toggled)
+        header.append(btn_edit)
+
+        self._tdp_status = Gtk.Label(halign=Gtk.Align.END, hexpand=True)
+        self._tdp_status.add_css_class("dim-label")
+        header.append(self._tdp_status)
+        header.append(self._build_add_tdp_btn())
+        box.append(header)
+
+        self._tdp_grid_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(self._tdp_grid_box)
+        self._rebuild_tdp_grid()
+
+        self._refresh_tdp_ui()
+        GLib.timeout_add(5000, self._refresh_tdp_ui)
+        return box
+
+    def _on_tdp_clicked(self, _btn, key: str, cmd: str) -> None:
+        try:
+            pl1, pl2 = (int(float(x)) for x in key.split("/"))
+            hw_backend.set_power_limits(pl1, pl2)
+            py_upd = (
+                "import os, re, subprocess; "
+                "p = '/etc/throttled.conf'; "
+                f"pl1, pl2 = {pl1}, {pl2}; "
+                "txt = open(p).read() if os.path.exists(p) else '[GENERAL]\nEnabled: True\nSysfs_Power_Path: /sys/class/powercap/intel-rapl:0\n\n[AC]\nUpdate_Rate_s: 5\nPL1_TDP_W: 35\nPL1_Duration_s: 28\nPL2_TDP_W: 36\nPL2_Duration_S: 0.002\n\n[BATTERY]\nUpdate_Rate_s: 30\nPL1_TDP_W: 35\nPL1_Duration_s: 28\nPL2_TDP_W: 36\nPL2_Duration_S: 0.002\n'; "
+                "txt = re.sub(r'(?im)^(\\s*PL1_TDP_W\\s*:).*', rf'\\g<1> {pl1}', txt); "
+                "txt = re.sub(r'(?im)^(\\s*PL2_TDP_W\\s*:).*', rf'\\g<1> {pl2}', txt); "
+                "open(p, 'w').write(txt); "
+                "subprocess.call(['systemctl', 'restart', 'throttled'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+            )
+            subprocess.Popen(["sudo", "-n", "python3", "-c", py_upd])
+            self._active_tdp_key = f"{pl1}/{pl2}"
+            self._rebuild_tdp_grid()
+            GLib.timeout_add(300, self._refresh_tdp_ui)
+            self._toasts.add_toast(Adw.Toast(title=f"TDP: {pl1}W / {pl2}W", timeout=2))
+        except Exception as e:
+            self.show_error(str(e))
+
+    def _on_hud_sw(self, _sw, state: bool) -> bool:
+        if state:
+            if subprocess.call(["pgrep", "-f", "/usr/local/bin/cpu-hud"], stdout=subprocess.DEVNULL) != 0:
+                subprocess.Popen(["nohup", "/usr/local/bin/cpu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["pkill", "-f", "/usr/local/bin/cpu-hud"])
+        return False
+
+    def _refresh_tdp_ui(self) -> bool:
+        try:
+            with open("/etc/throttled.conf") as f:
+                text = f.read()
+            m_ac = re.search(r"\[AC\](.*?)(?:\[|$)", text, re.S)
+            ac = m_ac.group(1) if m_ac else text
+            pl1 = re.search(r"^\s*PL1_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            pl2 = re.search(r"^\s*PL2_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            cur = f"{pl1}/{pl2}"
+        except Exception:
+            try:
+                p0 = int(open("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw").read().strip()) // 1_000_000
+                p1_f = "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
+                p1 = int(open(p1_f).read().strip()) // 1_000_000 if os.path.exists(p1_f) else p0
+                cur = f"{p0}/{p1}"
+            except Exception:
+                cur = "?"
+        self._tdp_status.set_text(f"AC: {cur} W" if get_lang() == "en" else f"AC: {cur} Вт")
+        for key, btn in self._tdp_btns.items():
+            if key == cur:
+                btn.add_css_class("suggested-action")
+            else:
+                btn.remove_css_class("suggested-action")
+        return True
+
+    def _build_side_panel(self) -> Gtk.Box:
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        side.set_size_request(250, -1)
+        side.set_margin_top(20)
+        side.set_margin_bottom(20)
+        side.set_margin_start(12)
+        side.set_margin_end(20)
+
+        en = get_lang() == "en"
+        lbl_vm = _section_title("MacOS VM (Reims)")
+        lbl_vm.set_xalign(0.5)
+        lbl_vm.set_halign(Gtk.Align.CENTER)
+        side.append(lbl_vm)
+
+        self._vm_status = Gtk.Label(label="Status: Checking..." if en else "Статус: Проверка...", xalign=0.5)
+        self._vm_status.add_css_class("dim-label")
+        side.append(self._vm_status)
+
+        self._btn_vm_start = Gtk.Button(label="▶ Start VM" if en else "▶ Запустить ВМ")
+        self._btn_vm_start.add_css_class("suggested-action")
+        self._btn_vm_start.connect("clicked", self._on_vm_start_configured)
+        side.append(self._btn_vm_start)
+
+        vm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        vm_row.append(Gtk.Label(label="VM:" if en else "ВМ:", xalign=0.0, hexpand=True))
+        self._vm_list = self._scan_reims_vms()
+        self._dd_vm = Gtk.DropDown.new_from_strings(self._vm_list)
+        if "tahoe" in self._vm_list:
+            self._dd_vm.set_selected(self._vm_list.index("tahoe"))
+        self._dd_vm.connect("notify::selected", self._on_vm_selected)
+        vm_row.append(self._dd_vm)
+        side.append(vm_row)
+
+        ram_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ram_row.append(Gtk.Label(label="Memory:" if en else "Память:", xalign=0.0, hexpand=True))
+        self._ram_options = ["6G", "8G", "10G", "11G", "12G", "13G", "14G", "15G", "16G"]
+        self._dd_ram = Gtk.DropDown.new_from_strings(self._ram_options)
+        self._dd_ram.set_selected(self._ram_options.index("13G"))
+        self._dd_ram.connect("notify::selected", self._on_vm_param_changed)
+        ram_row.append(self._dd_ram)
+        side.append(ram_row)
+
+        cpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        cpu_row.append(Gtk.Label(label="CPU cores:" if en else "Ядра CPU:", xalign=0.0, hexpand=True))
+        self._cpu_options = ["4", "6", "8", "10", "12", "16"]
+        self._dd_cpu = Gtk.DropDown.new_from_strings(self._cpu_options)
+        self._dd_cpu.set_selected(self._cpu_options.index("8"))
+        self._dd_cpu.connect("notify::selected", self._on_vm_param_changed)
+        cpu_row.append(self._dd_cpu)
+        side.append(cpu_row)
+
+        gpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        gpu_row.append(Gtk.Label(label="GPU:" if en else "Карта:", xalign=0.0, hexpand=True))
+        self._gpu_icds = self._scan_vulkan_icds()
+        self._dd_gpu = Gtk.DropDown.new_from_strings([g[0] for g in self._gpu_icds])
+        self._dd_gpu.connect("notify::selected", self._on_vm_param_changed)
+        gpu_row.append(self._dd_gpu)
+        side.append(gpu_row)
+
+        res_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        res_row.append(Gtk.Label(label="Screen:" if en else "Экран:", xalign=0.0, hexpand=True))
+        self._res_options = ["1920x1080", "1600x900", "1366x768", "1280x720"]
+        self._dd_res = Gtk.DropDown.new_from_strings(self._res_options)
+        self._dd_res.connect("notify::selected", self._on_vm_param_changed)
+        res_row.append(self._dd_res)
+        side.append(res_row)
+
+        chk_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._chk_fullscreen = Gtk.CheckButton(label="Full-screen" if en else "Без рамок", active=True)
+        self._chk_fullscreen.connect("toggled", self._on_vm_param_changed)
+        chk_box.append(self._chk_fullscreen)
+        self._chk_audio = Gtk.CheckButton(label="Audio" if en else "Звук", active=True)
+        self._chk_audio.connect("toggled", self._on_vm_param_changed)
+        chk_box.append(self._chk_audio)
+        side.append(chk_box)
+
+        side.append(Gtk.Separator())
+
+        self._btn_tahoe_stop = Gtk.Button(label="■ Stop VM" if en else "■ Остановить")
+        self._btn_tahoe_stop.connect("clicked", self._on_tahoe_stop)
+        side.append(self._btn_tahoe_stop)
+
+        self._is_vm_paused = False
+        self._was_vm_running = False
+        self._sync_disp = False
+        self._load_selected_vm_cfg()
+        self._refresh_side_ui()
+        GLib.timeout_add(3000, self._refresh_side_ui)
+        return side
+
+    def _get_vm_display(self):
+        try:
+            txt = open(os.path.expanduser(f"~/.local/share/reims-ctl/vms/{self._selected_vm_name()}/vm.toml")).read()
+            fs = "borderless = true" in txt
+            res = "1920x1080"
+            for line in txt.splitlines():
+                if line.strip().startswith("resolution"):
+                    res = line.split('"')[1]
+            return fs, res
+        except Exception:
+            return True, "1920x1080"
+
+    def _save_vm_display(self, fs, res):
+        p = os.path.expanduser("~/.local/share/reims-ctl/vms/tahoe/vm.toml")
+        lines = open(p).read().splitlines()
+        out = []
+        has_b = False
+        for line in lines:
+            st = line.strip()
+            if st.startswith("borderless"):
+                out.append("borderless = " + ("true" if fs else "false"))
+                has_b = True
+            elif st.startswith("resolution"):
+                out.append(f'resolution = "{res}"')
+            else:
+                out.append(line)
+                if st == "[display]" and not any(x.strip().startswith("borderless") for x in lines):
+                    out.append("borderless = " + ("true" if fs else "false"))
+        open(p, "w").write(chr(10).join(out) + chr(10))
+        mode_str = "Full-screen" if fs else ("Windowed" if get_lang() == "en" else "Окно")
+        self._toasts.add_toast(Adw.Toast(title=f"Display: {mode_str} ({res})" if get_lang() == "en" else f"Дисплей: {mode_str} ({res})", timeout=2))
+
+    def _on_fs_toggled(self, chk):
+        if getattr(self, "_sync_disp", False):
+            return
+        self._sync_disp = True
+        fs = chk.get_active()
+        if fs:
+            self._res_dropdown.set_selected(0)
+        elif self._res_dropdown.get_selected() == 0:
+            self._res_dropdown.set_selected(1)
+        res = self._resolutions[self._res_dropdown.get_selected()]
+        self._save_vm_display(fs, res)
+        self._sync_disp = False
+
+    def _on_res_changed(self, dd, _):
+        if getattr(self, "_sync_disp", False):
+            return
+        self._sync_disp = True
+        idx = dd.get_selected()
+        if idx != 0 and self._chk_fullscreen.get_active():
+            self._chk_fullscreen.set_active(False)
+        res = self._resolutions[idx]
+        self._save_vm_display(self._chk_fullscreen.get_active(), res)
+        self._sync_disp = False
+
+    def _release_g305_to_linux(self):
+        cmd = (
+            "reims-ctl usb tahoe --remove 046d:c53f 2>/dev/null; "
+            "sleep 0.3; "
+            "for dev in /sys/bus/usb/devices/*; do "
+            "if [ -f \"$dev/idVendor\" ] && grep -q \"046d\" \"$dev/idVendor\" && grep -q \"c53f\" \"$dev/idProduct\"; then "
+            "bus=$(basename \"$dev\"); "
+            "for iface in /sys/bus/usb/devices/${bus}:*; do "
+            "echo $(basename \"$iface\") | sudo tee /sys/bus/usb/drivers/usbhid/bind 2>/dev/null; "
+            "done; fi; done"
+        )
+        subprocess.Popen(["bash", "-c", cmd])
+
+    def _on_g305_to_mac(self, _btn):
+        subprocess.Popen(["bash", "-c", "reims-ctl usb tahoe --add 046d:c53f 2>/dev/null"])
+        self._toasts.add_toast(Adw.Toast(title=tr("G305 передана в macOS"), timeout=2))
+
+    def _on_g305_to_linux(self, _btn):
+        self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
+        self._toasts.add_toast(Adw.Toast(title=tr("G305 возвращена в Linux"), timeout=2))
+
+    def _get_pactl_devices(self, kind: str) -> tuple:
+        return self._list_pactl_devices(kind.rstrip("s"))
+
+    def _list_pactl_devices(self, kind: str) -> tuple:
+        items = []
+        default_name = ""
+        try:
+            default_name = subprocess.check_output(["pactl", f"get-default-{kind}"], stderr=subprocess.DEVNULL).decode().strip()
+            out = subprocess.check_output(["pactl", "list", f"{kind}s"], stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+            cur_name, cur_desc = None, None
+            for line in out.splitlines():
+                st = line.strip()
+                if st.startswith("Name: "):
+                    cur_name = st.split(": ", 1)[1].strip()
+                elif st.startswith("Description: "):
+                    cur_desc = st.split(": ", 1)[1].strip()
+                    if cur_name and cur_desc:
+                        if ".monitor" in cur_name:
+                            cur_name, cur_desc = None, None
+                            continue
+                        short_desc = cur_desc.replace("Built-in Audio ", "").replace("Analog Stereo", "").strip() or cur_desc
+                        items.append((cur_name, short_desc))
+                        cur_name, cur_desc = None, None
+        except Exception:
+            pass
+        return items, default_name
+
+    def _build_audio_panel(self) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.add_css_class("card")
+        box.set_margin_top(2)
+        box.set_margin_bottom(2)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        inner.set_margin_top(8)
+        inner.set_margin_bottom(8)
+        inner.set_margin_start(8)
+        inner.set_margin_end(8)
+
+        out_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._btn_out_mute = Gtk.Button(label="🔊", tooltip_text=tr("Вкл/Выкл звук"))
+        self._btn_out_mute.set_size_request(30, 26)
+        self._btn_out_mute.connect("clicked", lambda _b: (subprocess.Popen(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]), GLib.timeout_add(150, self._sync_audio_ui)))
+        out_row.append(self._btn_out_mute)
+
+        self._syncing_audio = False
+        adj_out = Gtk.Adjustment(value=50, lower=0, upper=100, step_increment=2, page_increment=5, page_size=0)
+        self._scale_out = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj_out, hexpand=True)
+        self._scale_out.set_draw_value(False)
+        self._scale_out.connect("value-changed", self._on_out_vol_changed)
+        out_row.append(self._scale_out)
+
+        self._lbl_out_vol = Gtk.Label(label="50%", xalign=1.0)
+        self._lbl_out_vol.add_css_class("numeric")
+        self._lbl_out_vol.set_size_request(34, -1)
+        out_row.append(self._lbl_out_vol)
+        inner.append(out_row)
+
+        self._sinks_data, def_sink = self._get_pactl_devices("sinks")
+        sink_labels = [d[1] for d in self._sinks_data] or [tr("Нет устройств")]
+        self._dd_sink = Gtk.DropDown.new_from_strings(sink_labels)
+        for idx, (sname, _) in enumerate(self._sinks_data):
+            if sname == def_sink:
+                self._dd_sink.set_selected(idx)
+                break
+        self._dd_sink.connect("notify::selected", self._on_sink_selected)
+        inner.append(self._dd_sink)
+
+        inner.append(Gtk.Separator())
+
+        in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._btn_in_mute = Gtk.Button(label="🎙", tooltip_text=tr("Вкл/Выкл микрофон"))
+        self._btn_in_mute.set_size_request(30, 26)
+        self._btn_in_mute.connect("clicked", lambda _b: (subprocess.Popen(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"]), GLib.timeout_add(150, self._sync_audio_ui)))
+        in_row.append(self._btn_in_mute)
+
+        adj_in = Gtk.Adjustment(value=80, lower=0, upper=100, step_increment=2, page_increment=5, page_size=0)
+        self._scale_in = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj_in, hexpand=True)
+        self._scale_in.set_draw_value(False)
+        self._scale_in.connect("value-changed", self._on_in_vol_changed)
+        in_row.append(self._scale_in)
+
+        self._lbl_in_vol = Gtk.Label(label="80%", xalign=1.0)
+        self._lbl_in_vol.add_css_class("numeric")
+        self._lbl_in_vol.set_size_request(34, -1)
+        in_row.append(self._lbl_in_vol)
+        inner.append(in_row)
+
+        self._sources_data, def_src = self._get_pactl_devices("sources")
+        src_labels = [d[1] for d in self._sources_data] or [tr("Нет микрофонов")]
+        self._dd_source = Gtk.DropDown.new_from_strings(src_labels)
+        for idx, (sname, _) in enumerate(self._sources_data):
+            if sname == def_src:
+                self._dd_source.set_selected(idx)
+                break
+        self._dd_source.connect("notify::selected", self._on_source_selected)
+        inner.append(self._dd_source)
+
+        box.append(inner)
+        self._sync_audio_ui()
+        GLib.timeout_add(5000, self._sync_audio_ui)
+        return box
+
+    def _on_out_vol_changed(self, scale: Gtk.Scale) -> None:
+        if getattr(self, "_syncing_audio", False):
+            return
+        v = int(round(scale.get_value()))
+        self._lbl_out_vol.set_text(f"{v}%")
+        subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{v}%"])
+
+    def _on_in_vol_changed(self, scale: Gtk.Scale) -> None:
+        if getattr(self, "_syncing_audio", False):
+            return
+        v = int(round(scale.get_value()))
+        self._lbl_in_vol.set_text(f"{v}%")
+        subprocess.Popen(["pactl", "set-source-volume", "@DEFAULT_SOURCE@", f"{v}%"])
+
+    def _on_sink_selected(self, dd: Gtk.DropDown, _pspec) -> None:
+        if getattr(self, "_syncing_audio", False):
+            return
+        idx = dd.get_selected()
+        if 0 <= idx < len(self._sinks_data):
+            sname = self._sinks_data[idx][0]
+            cmd = f"pactl set-default-sink '{sname}'; for id in $(pactl list short sink-inputs | cut -f1); do pactl move-sink-input $id '{sname}'; done"
+            subprocess.Popen(["bash", "-c", cmd])
+            GLib.timeout_add(200, self._sync_audio_ui)
+
+    def _on_source_selected(self, dd: Gtk.DropDown, _pspec) -> None:
+        if getattr(self, "_syncing_audio", False):
+            return
+        idx = dd.get_selected()
+        if 0 <= idx < len(self._sources_data):
+            sname = self._sources_data[idx][0]
+            subprocess.Popen(["pactl", "set-default-source", sname])
+            GLib.timeout_add(200, self._sync_audio_ui)
+
+    def _sync_audio_ui(self) -> bool:
+        try:
+            self._syncing_audio = True
+            if not getattr(self, "_sinks_data", None):
+                sinks, def_s = self._get_pactl_devices("sinks")
+                if sinks:
+                    self._sinks_data = sinks
+                    self._dd_sink.set_model(Gtk.StringList.new([d[1] for d in sinks]))
+                    for idx, (sn, _) in enumerate(sinks):
+                        if sn == def_s:
+                            self._dd_sink.set_selected(idx)
+                            break
+            if not getattr(self, "_sources_data", None):
+                srcs, def_src = self._get_pactl_devices("sources")
+                if srcs:
+                    self._sources_data = srcs
+                    self._dd_source.set_model(Gtk.StringList.new([d[1] for d in srcs]))
+                    for idx, (sn, _) in enumerate(srcs):
+                        if sn == def_src:
+                            self._dd_source.set_selected(idx)
+                            break
+            v_out = subprocess.check_output(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
+            m_out = re.search(r"(\d+)%", v_out)
+            if m_out:
+                val = min(100, int(m_out.group(1)))
+                self._scale_out.set_value(val)
+                self._lbl_out_vol.set_text(f"{val}%")
+            mute_o = subprocess.check_output(["pactl", "get-sink-mute", "@DEFAULT_SINK@"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
+            self._btn_out_mute.set_label("🔇" if "yes" in mute_o else "🔊")
+
+            v_in = subprocess.check_output(["pactl", "get-source-volume", "@DEFAULT_SOURCE@"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
+            m_in = re.search(r"(\d+)%", v_in)
+            if m_in:
+                val_i = min(100, int(m_in.group(1)))
+                self._scale_in.set_value(val_i)
+                self._lbl_in_vol.set_text(f"{val_i}%")
+            mute_i = subprocess.check_output(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
+            self._btn_in_mute.set_label("🔇" if "yes" in mute_i else "🎙")
+        except Exception:
+            pass
+        finally:
+            self._syncing_audio = False
+        return True
+
+    def _on_deskflow_restart(self, _btn):
+        subprocess.Popen(["bash", "-c", "killall deskflow deskflow-core 2>/dev/null; sleep 0.3; nohup deskflow --minimized >/dev/null 2>&1 &"])
+        self._toasts.add_toast(Adw.Toast(title=tr("Клиент Deskflow перезапущен в трей"), timeout=2))
+
+    def _on_tahoe_run(self, _b, gb):
+        subprocess.Popen(["bash", "-c", f"reims-ctl usb tahoe --add 046d:c53f 2>/dev/null; (sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid /usr/local/bin/start-tahoe {gb} >/dev/null 2>&1 &"])
+        self._toasts.add_toast(Adw.Toast(title=f"Starting Tahoe ({gb} GB) + G305 to macOS..." if get_lang() == "en" else f"Запуск Tahoe ({gb} ГБ) + G305 в macOS...", timeout=3))
+        GLib.timeout_add(800, self._refresh_side_ui)
+
+    def _on_tahoe_pause(self, _btn):
+        sig = "-CONT" if self._is_vm_paused else "-STOP"
+        cmd = f'PID=$(pgrep -f "/bin/[q]emu-system-x86_64"); [ -n "$PID" ] && kill {sig} $PID 2>/dev/null'
+        subprocess.Popen(["bash", "-c", cmd])
+        self._toasts.add_toast(Adw.Toast(title=tr("Tahoe снята с паузы") if self._is_vm_paused else tr("Tahoe на паузе (CPU/GPU = 0)"), timeout=2))
+        GLib.timeout_add(300, self._refresh_side_ui)
+
+    def _on_tahoe_stop(self, _btn):
+        cmd = 'PID=$(pgrep -f "/bin/[q]emu-system-x86_64"); [ -n "$PID" ] && kill -CONT $PID 2>/dev/null && kill -9 $PID 2>/dev/null; pkill -9 -f "[r]eims-ctl start tahoe" 2>/dev/null'
+        subprocess.Popen(["bash", "-c", cmd])
+        self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
+        self._toasts.add_toast(Adw.Toast(title=tr("Tahoe остановлена, G305 возвращена в Linux"), timeout=2))
+        GLib.timeout_add(300, self._refresh_side_ui)
+
+    def _on_hibernate_clicked(self, _btn):
+        subprocess.Popen(["/usr/local/bin/safe-hibernate"])
+
+    def _refresh_side_ui(self):
+        try:
+            pid = subprocess.check_output(["pgrep", "-f", "/bin/[q]emu-system-x86_64"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip().splitlines()
+            if pid:
+                st = subprocess.check_output(["ps", "-o", "state=", "-p", pid[0]], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
+            else:
+                st = ""
+        except Exception:
+            st = ""
+
+        if hasattr(self, "_lbl_sys_clock"):
+            import datetime, glob
+            now_s = datetime.datetime.now().strftime("%H:%M")
+            bat_s = ""
+            for bdir in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+                try:
+                    cap = open(f"{bdir}/capacity").read().strip()
+                    bst = open(f"{bdir}/status").read().strip()
+                    ico = "⚡" if bst == "Charging" else "🔋"
+                    bat_s = f"{ico} {cap}%  •  "
+                    break
+                except Exception:
+                    pass
+            self._lbl_sys_clock.set_text(f"{bat_s}{now_s}")
+
+        running, paused = bool(st), ("T" in st)
+        if hasattr(self, "_tray_box"):
+            child = self._tray_box.get_first_child()
+            while child:
+                nxt = child.get_next_sibling()
+                self._tray_box.remove(child)
+                child = nxt
+
+            def _add_pill(text, tip, cmd=None, accent=False):
+                b = Gtk.Button(label=text, tooltip_text=tip)
+                b.set_valign(Gtk.Align.CENTER)
+                if accent:
+                    b.add_css_class("suggested-action")
+                if cmd:
+                    b.connect("clicked", lambda _x, c=cmd: subprocess.Popen(["bash", "-c", c]))
+                self._tray_box.append(b)
+
+            if running:
+                st_txt = "⏸ Tahoe" if paused else "🟢 Tahoe"
+                _add_pill(st_txt, tr("macOS Tahoe активна"), accent=not paused)
+
+            try:
+                usb_out = subprocess.check_output(["reims-ctl", "usb", "tahoe"], stderr=subprocess.DEVNULL, timeout=0.4).decode()
+                g305_mac = "[x]" in [l for l in usb_out.splitlines() if "046d:c53f" in l][0]
+            except Exception:
+                g305_mac = False
+            if g305_mac:
+                _add_pill("🖱 macOS", tr("G305 в macOS (нажать для возврата в Linux)"), "reims-ctl usb tahoe --remove 046d:c53f")
+
+            df_run = subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+            if hasattr(self, "_btn_df_left"):
+                if df_run:
+                    self._btn_df_left.add_css_class("suggested-action")
+                else:
+                    self._btn_df_left.remove_css_class("suggested-action")
+            if df_run:
+                _add_pill("🔗 Deskflow", tr("Deskflow активен (нажать чтобы показать окно)"), "deskflow &")
+
+            if os.path.exists("/tmp/tgpu.active"):
+                _add_pill("⚡ TGPU", tr("RTX 3050 зафиксирована на макс. частотах"))
+
+            if subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                _add_pill("📊 HUD", tr("Угловой оверлей активен"))
+
+            if subprocess.call(["pgrep", "-f", "chromium"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                _add_pill("🌐 Web", tr("Chromium запущен (нажать чтобы открыть)"), "for b in chromium chromium-browser google-chrome firefox; do command -v $b >/dev/null 2>&1 && setsid $b https://google.com >/dev/null 2>&1 & break; done")
+        if getattr(self, "_was_vm_running", False) and not running:
+            self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
+        self._was_vm_running = running
+        self._is_vm_paused = paused
+
+        try:
+            txt = open(os.path.expanduser("~/.local/share/reims-ctl/vms/tahoe/vm.toml")).read()
+            m = re.search(r"^memory_mib\s*=\s*(\d+)", txt, re.M)
+            mem_gb = str(int(m.group(1)) // 1024) if m else "?"
+        except Exception:
+            mem_gb = "?"
+
+        busy_srv = getattr(self, "_services_updating", False)
+        for w in (self._dd_vm, self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
+            w.set_sensitive(not running)
+        self._btn_vm_start.set_sensitive((not running) and (not busy_srv))
+        self._btn_vm_start.set_tooltip_text(tr("Запуск ВМ заблокирован: идёт обновление драйверов и служб") if busy_srv else "")
+        self._btn_tahoe_stop.set_sensitive(running)
+
+        if running:
+            self._vm_status.set_text((f"Status: {'Paused' if paused else 'Running'} ({mem_gb} GB)" if get_lang() == "en" else f"Статус: {'Пауза' if paused else 'Запущена'} ({mem_gb} GB)"))
+        else:
+            self._vm_status.set_text((f"Status: Stopped ({mem_gb} GB)" if get_lang() == "en" else f"Статус: Стоп ({mem_gb} GB)"))
+        return True
+
+    def _build_ts_box(self) -> Gtk.ListBox:
+        self._ts_max_temp = 0
+        self._ts_max_pwr = 0.0
+        self._ts_max_mhz = 0
+        self._ts_prev_e = None
+        self._ts_prev_t = None
+        self._ts_e_unit = None
+
+        self._ts_rapl_path = "/sys/class/powercap/intel-rapl:0/energy_uj"
+        self._ts_rapl_prev_uj = None
+        self._ts_rapl_prev_t = None
+        if not os.path.exists("/dev/cpu/0/msr"):
+            subprocess.call(["sudo", "-n", "modprobe", "msr"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            out = subprocess.check_output(["rdmsr", "-p0", "0x606"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
+            u = (int(out, 16) >> 8) & 0x1F
+            self._ts_e_unit = 1.0 / (1 << u)
+            self._ts_prev_e = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+            self._ts_prev_t = time.monotonic()
+        except Exception:
+            if os.path.exists(self._ts_rapl_path):
+                try:
+                    raw_uj = subprocess.check_output(["sudo", "-n", "cat", self._ts_rapl_path], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip()
+                    self._ts_rapl_prev_uj = int(raw_uj)
+                    self._ts_rapl_prev_t = time.monotonic()
+                except Exception:
+                    pass
+
+        self._ts_temp_path = "/sys/class/thermal/thermal_zone0/temp"
+        for z in glob.glob("/sys/class/thermal/thermal_zone*"):
+            try:
+                if open(f"{z}/type").read().strip() == "x86_pkg_temp":
+                    self._ts_temp_path = f"{z}/temp"
+                    break
+            except Exception:
+                pass
+
+        box = Gtk.ListBox()
+        box.add_css_class("boxed-list")
+        box.set_selection_mode(Gtk.SelectionMode.NONE)
+
+        def make_row(title: str, subtitle: str):
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            val_lbl = Gtk.Label(label="...", xalign=1.0)
+            val_lbl.add_css_class("numeric")
+            row.add_suffix(val_lbl)
+            box.append(row)
+            return val_lbl
+
+        self._lbl_ts_pwr = make_row(tr("PKG Power (Сейчас / Пик)"), tr("Энергопотребление пакета CPU (MSR 0x611)"))
+        self._lbl_ts_temp = make_row(tr("Core Temp (Сейчас / Пик)"), tr("Температура кристалла x86_pkg_temp"))
+        self._lbl_ts_clk = make_row(tr("Core Clock (Сейчас / Пик)"), tr("Максимальная активная частота ядер"))
+
+        tpl_row = Adw.ActionRow(title=tr("TPL / Лимиты мощности"), subtitle=tr("Активные PL1 / PL2 из throttled.conf"))
+        self._lbl_ts_tpl = Gtk.Label(label="...", xalign=1.0)
+        self._lbl_ts_tpl.add_css_class("numeric")
+        btn_rst = Gtk.Button(label="↺ Reset Max")
+        btn_rst.set_valign(Gtk.Align.CENTER)
+        btn_rst.connect("clicked", self._on_ts_reset)
+        tpl_row.add_suffix(self._lbl_ts_tpl)
+        tpl_row.add_suffix(btn_rst)
+        box.append(tpl_row)
+
+        trip_row = Adw.ActionRow(
+            title=tr("Порог троттлинга (PROCHOT)"),
+            subtitle=tr("Температура, при которой CPU начинает сбрасывать частоты (Trip_Temp_C)")
+        )
+        cur_trip = 90
+        try:
+            txt = open("/etc/throttled.conf").read()
+            m_tr = re.search(r"^\s*Trip_Temp_C:\s*([0-9]+)", txt, re.M)
+            if m_tr:
+                cur_trip = int(m_tr.group(1))
+        except Exception:
+            pass
+
+        adj = Gtk.Adjustment(value=cur_trip, lower=75, upper=98, step_increment=1, page_increment=5)
+        self._spin_trip = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
+        self._spin_trip.set_valign(Gtk.Align.CENTER)
+        self._spin_trip.connect("value-changed", self._on_trip_temp_changed)
+        trip_row.add_suffix(self._spin_trip)
+        box.append(trip_row)
+
+        self._ts_box = box
+        self._refresh_ts_telemetry()
+        GLib.timeout_add(1000, self._refresh_ts_telemetry)
+        return box
+
+    def _on_ts_pause_toggle(self, _btn) -> None:
+        self._ts_paused = not self._ts_paused
+        if self._ts_paused:
+            self._btn_ts_pause.set_label(tr("▶ Старт"))
+            self._btn_ts_pause.add_css_class("suggested-action")
+            if hasattr(self, "_ts_box"):
+                for idx in (0, 1, 2):
+                    r = self._ts_box.get_row_at_index(idx)
+                    if r:
+                        r.set_opacity(0.5)
+            self._toasts.add_toast(Adw.Toast(title=tr("Мониторинг CPU на паузе"), timeout=2))
+        else:
+            self._btn_ts_pause.set_label(tr("⏸ Пауза"))
+            self._btn_ts_pause.remove_css_class("suggested-action")
+            if hasattr(self, "_ts_box"):
+                for idx in (0, 1, 2):
+                    r = self._ts_box.get_row_at_index(idx)
+                    if r:
+                        r.set_opacity(1.0)
+            try:
+                self._ts_prev_e = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+                self._ts_prev_t = time.monotonic()
+            except Exception:
+                self._ts_prev_e = None
+            self._refresh_ts_telemetry()
+            self._toasts.add_toast(Adw.Toast(title=tr("Мониторинг CPU возобновлён"), timeout=2))
+
+    def _on_trip_temp_changed(self, spin: Gtk.SpinButton) -> None:
+        val = int(spin.get_value())
+        subprocess.Popen(["sudo", "/usr/local/bin/set-trip-temp", str(val)])
+        self._toasts.add_toast(Adw.Toast(title=f"Throttle limit set to {val}°C" if get_lang() == "en" else f"Порог троттлинга установлен на {val}°C", timeout=2))
+
+    def _on_ts_reset(self, _btn) -> None:
+        self._ts_max_temp = 0
+        self._ts_max_pwr = 0.0
+        self._ts_max_mhz = 0
+        self._toasts.add_toast(Adw.Toast(title=tr("Пиковые значения CPU сброшены"), timeout=2))
+        self._refresh_ts_telemetry()
+
+    def _refresh_ts_telemetry(self) -> bool:
+        if getattr(self, "_ts_paused", False):
+            return True
+        try:
+            temp = int(open(self._ts_temp_path).read().strip()) // 1000
+            if temp > self._ts_max_temp:
+                self._ts_max_temp = temp
+            max_color = "#ff6b6b" if self._ts_max_temp >= 88 else "#ffd43b"
+            self._lbl_ts_temp.set_markup(
+                f"<b>{temp}°C</b>  <span foreground='#888888'>|</span>  Max: <span foreground='{max_color}'><b>{self._ts_max_temp}°C</b></span>"
+            )
+        except Exception:
+            self._lbl_ts_temp.set_text("N/A")
+
+        try:
+            freqs = [int(open(p).read().strip()) for p in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")]
+            mhz = max(freqs) // 1000 if freqs else 0
+            if mhz > self._ts_max_mhz:
+                self._ts_max_mhz = mhz
+            self._lbl_ts_clk.set_markup(
+                f"<b>{mhz} MHz</b>  <span foreground='#888888'>|</span>  Max: <span foreground='#69db7c'><b>{self._ts_max_mhz} MHz</b></span>"
+            )
+        except Exception:
+            self._lbl_ts_clk.set_text("N/A")
+
+        if self._ts_e_unit is not None and self._ts_prev_e is not None:
+            try:
+                e2 = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+                t2 = time.monotonic()
+                de = e2 - self._ts_prev_e if e2 >= self._ts_prev_e else (e2 + 4294967296 - self._ts_prev_e)
+                dt = t2 - self._ts_prev_t
+                if dt > 0:
+                    pwr = (de * self._ts_e_unit) / dt
+                    if pwr > self._ts_max_pwr:
+                        self._ts_max_pwr = pwr
+                    self._lbl_ts_pwr.set_markup(
+                        f"<b>{pwr:.1f} W</b>  <span foreground='#888888'>|</span>  Max: <span foreground='#ffa94d'><b>{self._ts_max_pwr:.1f} W</b></span>"
+                    )
+                self._ts_prev_e, self._ts_prev_t = e2, t2
+            except Exception:
+                pass
+        elif getattr(self, "_ts_rapl_prev_uj", None) is not None and os.path.exists(getattr(self, "_ts_rapl_path", "")):
+            try:
+                uj2 = int(subprocess.check_output(["sudo", "-n", "cat", self._ts_rapl_path], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip())
+                t2 = time.monotonic()
+                duj = uj2 - self._ts_rapl_prev_uj
+                dt = t2 - self._ts_rapl_prev_t
+                if dt > 0 and duj >= 0:
+                    pwr = (duj / 1_000_000.0) / dt
+                    if pwr > self._ts_max_pwr:
+                        self._ts_max_pwr = pwr
+                    self._lbl_ts_pwr.set_markup(
+                        f"<b>{pwr:.1f} W</b>  <span foreground='#888888'>|</span>  Max: <span foreground='#ffa94d'><b>{self._ts_max_pwr:.1f} W</b></span>"
+                    )
+                self._ts_rapl_prev_uj, self._ts_rapl_prev_t = uj2, t2
+            except Exception:
+                pass
+        else:
+            self._lbl_ts_pwr.set_text("N/A")
+
+        try:
+            txt = open("/etc/throttled.conf").read()
+            m_ac = re.search(r"\[AC\](.*?)(?:\[|$)", txt, re.S)
+            ac = m_ac.group(1) if m_ac else txt
+            pl1 = re.search(r"^\s*PL1_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            pl2 = re.search(r"^\s*PL2_TDP_W:\s*([0-9.]+)", ac, re.M | re.I).group(1)
+            self._lbl_ts_tpl.set_markup(f"<b>PL1: {pl1}W</b> / <b>PL2: {pl2}W</b>  ")
+        except Exception:
+            self._lbl_ts_tpl.set_text("?")
+
+        return True
+
+    def _load_ui_prefs(self) -> dict:
+        p = os.path.expanduser("~/.config/reimsbuntu/ui.json")
+        try:
+            return json.loads(open(p).read())
+        except Exception:
+            return {"dark": True, "opacity": 0.90}
+
+    def _save_ui_prefs(self, dark: bool, opacity: float) -> None:
+        p = os.path.expanduser("~/.config/reimsbuntu/ui.json")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").write(json.dumps({"dark": dark, "opacity": round(opacity, 2)}))
+
+    def _apply_saved_ui_prefs(self) -> None:
+        prefs = self._load_ui_prefs()
+        dark = bool(prefs.get("dark", True))
+        opacity = float(prefs.get("opacity", 0.90))
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+        self.set_opacity(1.0)
+        import builtins
+        builtins._reimsbuntu_glass_alpha = float(opacity)
+        if hasattr(builtins, "_apply_apple_theme"): builtins._apply_apple_theme(alpha=opacity)
+
+    def _build_hud_btn(self) -> Gtk.ToggleButton:
+        is_run = subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL) == 0
+        self._btn_hud = Gtk.ToggleButton(label="HUD", active=is_run, tooltip_text=tr("Включить / выключить угловой оверлей"))
+        if is_run:
+            self._btn_hud.add_css_class("suggested-action")
+        self._syncing_hud_btn = False
+        self._btn_hud.connect("toggled", self._on_hud_btn_toggled)
+        GLib.timeout_add(1500, self._sync_hud_btn)
+        return self._btn_hud
+
+    def _run_first_boot_driver_audit(self) -> None:
+        cdir = os.path.expanduser("~/.config/reimsbuntu")
+        os.makedirs(cdir, exist_ok=True)
+        flag = f"{cdir}/first_boot_audit.done"
+        if os.path.exists(flag):
+            return
+
+        def _worker():
+            import glob, time, subprocess
+            time.sleep(1.5)
+            en = get_lang() == "en"
+            L = lambda r, e: e if en else r
+            issues, ok_items = [], []
+
+            for dev_dir in sorted(glob.glob("/sys/bus/pci/devices/*")):
+                try:
+                    cls = open(f"{dev_dir}/class").read().strip().lower()
+                    ven = open(f"{dev_dir}/vendor").read().strip().lower()
+                    slot = os.path.basename(dev_dir).removeprefix("0000:")
+                    drv_link = f"{dev_dir}/driver"
+                    drv = os.path.basename(os.readlink(drv_link)) if os.path.islink(drv_link) else ""
+
+                    if cls.startswith("0x03"):
+                        if ven == "0x10de" and drv != "nvidia":
+                            issues.append((L(f"GPU NVIDIA [{slot}]: активен '{drv or 'нет'}' вместо 'nvidia'", f"NVIDIA GPU [{slot}]: active='{drv or 'none'}' instead of 'nvidia'"), "sudo apt update && sudo ubuntu-drivers autoinstall && sudo reboot"))
+                        elif drv:
+                            ok_items.append(f"✔ GPU [{slot}]: driver={drv}")
+                        else:
+                            issues.append((L(f"GPU без драйвера [{slot}]", f"GPU without driver [{slot}]"), "sudo apt update && sudo apt install -y mesa-vulkan-drivers linux-firmware"))
+                    elif cls.startswith("0x0280"):
+                        if drv:
+                            ok_items.append(f"✔ Wi-Fi [{slot}]: driver={drv}")
+                        else:
+                            cmd = "sudo apt update && sudo apt install -y bcmwl-kernel-source" if ven == "0x14e4" else "sudo apt update && sudo apt install -y linux-firmware"
+                            issues.append((L(f"Wi-Fi контроллер без драйвера [{slot}]", f"Wi-Fi controller without driver [{slot}]"), cmd))
+                    elif cls.startswith("0x0403"):
+                        if drv:
+                            ok_items.append(L(f"✔ Аудиоконтроллер [{slot}]: driver={drv}", f"✔ Audio controller [{slot}]: driver={drv}"))
+                        else:
+                            issues.append((L(f"Звуковой контроллер без драйвера [{slot}]", f"Audio controller without driver [{slot}]"), "sudo apt update && sudo apt install -y firmware-sof-signed alsa-ucm-conf"))
+                except Exception:
+                    pass
+
+            bt_hcis = [os.path.basename(x) for x in glob.glob("/sys/class/bluetooth/hci*")]
+            if bt_hcis:
+                ok_items.append(L(f"✔ Bluetooth активен: {', '.join(bt_hcis)}", f"✔ Bluetooth active: {', '.join(bt_hcis)}"))
+            elif any(os.path.exists(f"{u}/bDeviceClass") and open(f"{u}/bDeviceClass").read().strip().lower() == "e0" for u in glob.glob("/sys/bus/usb/devices/*")):
+                issues.append((L("Bluetooth USB-адаптер не инициализирован", "Bluetooth USB adapter uninitialized"), "sudo apt update && sudo apt install -y bluez blueman linux-firmware && sudo systemctl enable --now bluetooth"))
+
+            fans = glob.glob("/sys/class/hwmon/hwmon*/fan*_input")
+            cpu_info = open("/proc/cpuinfo").read() if os.path.exists("/proc/cpuinfo") else ""
+            if fans:
+                ok_items.append(L(f"✔ Датчики вентиляторов: найдено ({len(fans)})", f"✔ Fan RPM sensors: detected ({len(fans)})"))
+            elif "hypervisor" not in cpu_info.lower():
+                issues.append((L("Датчики вентиляторов скрыты ACPI EC (нужен lm-sensors)", "Fan sensors hidden by ACPI EC (lm-sensors needed)"), "sudo apt update && sudo apt install -y lm-sensors && sudo sensors-detect --auto"))
+
+            with open(flag, "w") as f:
+                f.write("1")
+
+            def _show_ui():
+                if not issues:
+                    st_f = "/tmp/reimsbuntu_prober_status.json"
+                    if os.path.exists(st_f):
+                        try:
+                            st_d = json.load(open(st_f, encoding="utf-8"))
+                            self._toasts.add_toast(Adw.Toast(title=st_d.get("message", "✔ Проверка драйверов завершена"), timeout=5))
+                        except Exception:
+                            pass
+                    return False
+
+                dlg = Adw.Window(title=tr("Полная диагностика оборудования"), transient_for=self, modal=True, default_width=640, default_height=420)
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
+                hdr = Gtk.Label(label=tr("Обнаружены устройства, требующие ручной установки драйверов:"), xalign=0.0, wrap=True)
+                hdr.add_css_class("title-3")
+                box.append(hdr)
+
+                lines = [f"⚠ {t}\n   {('Command:' if en else 'Команда:')} {c}\n" for t, c in issues]
+                if ok_items:
+                    lines.append(("— Working properly —\n" if en else "— Работает штатно —\n") + "\n".join(ok_items))
+
+                tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+                tv.get_buffer().set_text("\n".join(lines))
+                box.append(Gtk.ScrolledWindow(child=tv, vexpand=True))
+
+                btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
+                b_copy = Gtk.Button(label=tr("Скопировать все команды"))
+                def _copy(_):
+                    Gdk.Display.get_default().get_clipboard().set(" && ".join(dict.fromkeys(c for _, c in issues)))
+                    self._toasts.add_toast(Adw.Toast(title=tr("Команды скопированы в буфер обмена"), timeout=2))
+                b_copy.connect("clicked", _copy)
+
+                b_close = Gtk.Button(label=tr("Понятно"))
+                b_close.add_css_class("suggested-action")
+                b_close.connect("clicked", lambda _: dlg.close())
+                btn_row.append(b_copy); btn_row.append(b_close)
+                box.append(btn_row)
+                dlg.set_content(box)
+                dlg.present()
+                return False
+
+            GLib.idle_add(_show_ui)
+
+        import threading
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _launch_hud_with_hw_probe(self, btn: Gtk.ToggleButton) -> None:
+        cdir = os.path.expanduser("~/.config/reimsbuntu")
+        os.makedirs(cdir, exist_ok=True)
+        prof_path = f"{cdir}/hud_hw_profile.json"
+
+        def _start_hud_proc():
+            btn.add_css_class("suggested-action")
+            subprocess.Popen(
+                ["/usr/local/bin/cpu-hud"],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self._toasts.add_toast(Adw.Toast(title=tr("Угловой оверлей подключён и запущен"), timeout=2))
+
+        if os.path.exists(prof_path):
+            _start_hud_proc()
+            return
+
+        dlg = Adw.Window(title=tr("Автонастройка HUD под оборудование"), transient_for=self, modal=True, default_width=560, default_height=340)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(16); box.set_margin_bottom(16); box.set_margin_start(16); box.set_margin_end(16)
+        hdr = Gtk.Label(label=tr("Сканирование CPU, GPU и датчиков для Corner HUD..."), xalign=0.0)
+        hdr.add_css_class("title-3")
+        box.append(hdr)
+
+        tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        buf = tv.get_buffer()
+        scr = Gtk.ScrolledWindow(child=tv, vexpand=True)
+        box.append(scr)
+        dlg.set_content(box)
+        dlg.present()
+
+        def _append_log(msg: str):
+            def _ui():
+                end_it = buf.get_end_iter()
+                buf.insert(end_it, msg + "\n")
+                return False
+            GLib.idle_add(_ui)
+
+        def _worker():
+            import json, glob, time, traceback
+            try:
+                _append_log("[HUD] Detecting CPU topology & frequency driver...")
+                time.sleep(0.25)
+                cpu_info = open("/proc/cpuinfo").read() if os.path.exists("/proc/cpuinfo") else ""
+                is_vm = "hypervisor" in cpu_info.lower()
+                is_intel = "GenuineIntel" in cpu_info
+                is_amd = "AuthenticAMD" in cpu_info
+                has_pstate = os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo")
+                has_boost = os.path.exists("/sys/devices/system/cpu/cpufreq/boost")
+                has_msr = os.path.exists("/dev/cpu/0/msr")
+                cpu_vendor = "VM (Hypervisor)" if is_vm else ("Intel" if is_intel else ("AMD" if is_amd else "Generic x86"))
+                _append_log(f"  -> CPU: {cpu_vendor} | pstate={has_pstate} | boost={has_boost} | msr={has_msr}")
+
+                time.sleep(0.25)
+                _append_log("[HUD] Probing GPU & thermal sensors...")
+                has_nv = subprocess.call(["which", "nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0 and subprocess.call(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+                has_amdgpu = any("amdgpu" in open(f).read() for f in glob.glob("/sys/class/hwmon/hwmon*/name") if os.path.exists(f))
+                has_fans = bool(glob.glob("/sys/class/hwmon/hwmon*/fan*_input"))
+                gpu_mode = "NVIDIA" if has_nv else ("AMD Radeon" if has_amdgpu else ("Virtual VGA" if is_vm else "Integrated"))
+                _append_log(f"  -> GPU: {gpu_mode} | Hardware Fans: {has_fans}")
+
+                time.sleep(0.25)
+                _append_log("[HUD] Generating adaptive HUD profile & attaching to Reimsbuntu...")
+                cfg = self._load_hud_cfg()
+                cfg["show_gpu"] = True
+                cfg["show_tdp"] = bool(has_msr or has_nv or has_amdgpu)
+                cfg["show_clk"] = True
+                cfg["show_cpu"] = True
+                cfg["show_ram"] = True
+                self._save_hud_cfg(cfg)
+
+                prof = {"cpu": cpu_vendor, "gpu": gpu_mode, "is_vm": is_vm, "has_pstate": has_pstate, "has_boost": has_boost, "has_msr": has_msr, "has_fans": has_fans}
+                with open(prof_path, "w", encoding="utf-8") as f:
+                    json.dump(prof, f, indent=2)
+                _append_log("✔ Profile saved and attached to Reimsbuntu GUI!")
+                time.sleep(0.45)
+
+            except Exception as e:
+                _append_log(f"[HUD] Fallback mode ({e})")
+                time.sleep(0.3)
+
+            def _finish():
+                dlg.close()
+                _start_hud_proc()
+                return False
+            GLib.idle_add(_finish)
+
+        import threading
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_hud_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if getattr(self, "_syncing_hud_btn", False):
+            return
+        active = btn.get_active()
+        try:
+            pids = subprocess.check_output(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stderr=subprocess.DEVNULL).decode().split()
+            for p in pids:
+                os.kill(int(p), 15)
+        except Exception:
+            pass
+
+        if active:
+            self._launch_hud_with_hw_probe(btn)
+        else:
+            btn.remove_css_class("suggested-action")
+            self._toasts.add_toast(Adw.Toast(title=tr("Угловой оверлей выключен"), timeout=2))
+
+    def _sync_hud_btn(self) -> bool:
+        is_run = subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL) == 0
+        if self._btn_hud.get_active() != is_run:
+            self._syncing_hud_btn = True
+            self._btn_hud.set_active(is_run)
+            if is_run:
+                self._btn_hud.add_css_class("suggested-action")
+            else:
+                self._btn_hud.remove_css_class("suggested-action")
+            self._syncing_hud_btn = False
+        return True
+
+    def _is_turbo_enabled(self) -> bool:
+        return hw_backend.get_turbo_boost()
+
+    def _build_turbo_btn(self) -> Gtk.ToggleButton:
+        has_tb = os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo") or os.path.exists("/sys/devices/system/cpu/cpufreq/boost")
+        is_on = self._is_turbo_enabled()
+        self._btn_turbo = Gtk.ToggleButton(label="TURBOBOOST", active=is_on, tooltip_text=tr("Включить / выключить Turbo Boost / Core Performance Boost"))
+        self._btn_turbo.set_visible(has_tb)
+        if is_on:
+            self._btn_turbo.add_css_class("suggested-action")
+        self._syncing_turbo_btn = False
+        self._btn_turbo.connect("toggled", self._on_turbo_btn_toggled)
+        GLib.timeout_add(1500, self._sync_turbo_btn)
+        return self._btn_turbo
+
+    def _on_turbo_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if getattr(self, "_syncing_turbo_btn", False):
+            return
+        active = btn.get_active()
+        hw_backend.set_turbo_boost(active)
+        if active:
+            btn.add_css_class("suggested-action")
+            if os.path.exists("/usr/local/bin/turbo-on"):
+                subprocess.Popen(["sudo", "-n", "/usr/local/bin/turbo-on"])
+            self._toasts.add_toast(Adw.Toast(title=tr("CPU Turbo Boost включён"), timeout=2))
+        else:
+            btn.remove_css_class("suggested-action")
+            if os.path.exists("/usr/local/bin/turbo-off"):
+                subprocess.Popen(["sudo", "-n", "/usr/local/bin/turbo-off"])
+            self._toasts.add_toast(Adw.Toast(title=tr("CPU Turbo Boost выключен (тихий режим)"), timeout=2))
+
+    def _sync_turbo_btn(self) -> bool:
+        self._btn_turbo.set_sensitive(True)
+        is_on = self._is_turbo_enabled()
+        if self._btn_turbo.get_active() != is_on:
+            self._syncing_turbo_btn = True
+            self._btn_turbo.set_active(is_on)
+            if is_on:
+                self._btn_turbo.add_css_class("suggested-action")
+            else:
+                self._btn_turbo.remove_css_class("suggested-action")
+            self._syncing_turbo_btn = False
+        return True
+
+    def _build_left_panel(self) -> Gtk.Box:
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        left.set_size_request(220, -1)
+        left.set_margin_top(20)
+        left.set_margin_bottom(20)
+        left.set_margin_start(20)
+        left.set_margin_end(12)
+
+        lbl_qt = _section_title(tr("Quick Tools"))
+        lbl_qt.set_xalign(0.5)
+        lbl_qt.set_halign(Gtk.Align.CENTER)
+        left.append(lbl_qt)
+
+        btn_clean = Gtk.Button(label=tr("🧹 Очистить кэш"), tooltip_text=tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
+        btn_clean.connect("clicked", self._on_clean_clicked)
+        left.append(btn_clean)
+
+        if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
+            btn_inst = Gtk.Button(label=tr("💿 Install OS"))
+            btn_inst.add_css_class("suggested-action")
+            btn_inst.connect("clicked", lambda _b: subprocess.Popen(["sudo", "/usr/local/bin/reimsbuntu-installer"]))
+            left.append(btn_inst)
+
+        btn_files = Gtk.Button(label="📁 Explorer", tooltip_text=tr("Открыть файловый менеджер (pcmanfm-qt)"))
+        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid pcmanfm-qt >/dev/null 2>&1 &"]))
+        left.append(btn_files)
+
+        btn_net = Gtk.Button(label=tr("📶 Wi-Fi / Сеть"), tooltip_text=tr("Управление подключениями Wi-Fi и сетью"))
+        btn_net.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid nm-connection-editor >/dev/null 2>&1 &"]))
+        left.append(btn_net)
+
+        btn_bt = Gtk.Button(label="🟦 Bluetooth", tooltip_text=tr("Управление устройствами Bluetooth"))
+        btn_bt.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if command -v blueman-manager >/dev/null 2>&1; then setsid blueman-manager >/dev/null 2>&1 & else setsid qterminal -e bluetoothctl >/dev/null 2>&1 & fi"]))
+        left.append(btn_bt)
+
+        left.append(self._build_audio_panel())
+
+        self._btn_df_left = Gtk.Button(label="⇄ Deskflow", tooltip_text=tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"))
+        if subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            self._btn_df_left.add_css_class("suggested-action")
+        self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if pgrep -x deskflow >/dev/null 2>&1; then setsid deskflow >/dev/null 2>&1 & else setsid deskflow --minimized >/dev/null 2>&1 & sleep 0.3; setsid deskflow >/dev/null 2>&1 & fi"]))
+        left.append(self._btn_df_left)
+
+        left.append(Gtk.Separator())
+        hk_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        hk_card.add_css_class("card")
+        hk_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        hk_in.set_margin_top(8)
+        hk_in.set_margin_bottom(8)
+        hk_in.set_margin_start(10)
+        hk_in.set_margin_end(10)
+
+        en = get_lang() == "en"
+        hk_title = Gtk.Label(label="Hotkeys" if en else "Горячие клавиши", xalign=0.0)
+        hk_title.add_css_class("dim-label")
+        hk_in.append(hk_title)
+
+        hotkeys = [
+            ("Ctrl+Alt+G", "Reimsbuntu" if en else "Окно Reimsbuntu"),
+            ("Ctrl+Alt+K", "Force Kill Tahoe" if en else "Закрыть Tahoe"),
+            ("Ctrl+Alt+T", "Terminal" if en else "Терминал"),
+            ("F12", "Switch Mouse/KB" if en else "Мышь macOS/Linux"),
+        ]
+        for k_bind, k_desc in hotkeys:
+            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            lk = Gtk.Label(label=k_bind, xalign=0.0)
+            lk.add_css_class("numeric")
+            ld = Gtk.Label(label=k_desc, xalign=1.0, hexpand=True)
+            ld.add_css_class("dim-label")
+            r.append(lk)
+            r.append(ld)
+            hk_in.append(r)
+
+        hk_card.append(hk_in)
+        left.append(hk_card)
+
+        return left
+
+    def _build_header_brightness(self) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_margin_start(10)
+
+        self._lbl_br_pct = Gtk.Label(label="☀ 100%", xalign=1.0)
+        self._lbl_br_pct.add_css_class("numeric")
+        self._lbl_br_pct.set_size_request(54, -1)
+
+        self._syncing_br = False
+        self._last_br_drag = 0.0
+        adj_br = Gtk.Adjustment(value=100, lower=5, upper=100, step_increment=1, page_increment=5, page_size=0)
+        self._br_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj_br)
+        self._br_scale.set_draw_value(False)
+        self._br_scale.set_size_request(130, 28)
+        self._br_scale.set_tooltip_text(tr("Яркость экрана"))
+        self._br_scale.connect("value-changed", self._on_screen_br_changed)
+
+        self._lbl_ctemp = Gtk.Label(label="🌡 6500K", xalign=1.0)
+        self._lbl_ctemp.add_css_class("numeric")
+        self._lbl_ctemp.set_margin_start(10)
+        self._lbl_ctemp.set_size_request(68, -1)
+
+        adj_ct = Gtk.Adjustment(value=0, lower=0, upper=4000, step_increment=100, page_increment=500, page_size=0)
+        self._ct_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj_ct)
+        self._ct_scale.set_draw_value(False)
+        self._ct_scale.set_size_request(120, 28)
+        self._ct_scale.add_css_class("ctemp-scale")
+        self._ct_scale.set_tooltip_text(tr("Цветовая температура: слева холодный (6500K), справа тёплый (2500K)"))
+        self._ct_scale.connect("value-changed", self._on_color_temp_changed)
+
+        ct_css = Gtk.CssProvider()
+        ct_css.load_from_data(b"""
+            scale.ctemp-scale trough {
+                background-image: linear-gradient(to right, #60a5fa, #f8fafc 50%, #f59e0b);
+                min-height: 6px;
+                border-radius: 999px;
+            }
+            scale.ctemp-scale highlight {
+                background: transparent;
+            }
+            scale.ctemp-scale slider {
+                background-color: #ffffff;
+                border: 2px solid #334155;
+                min-width: 16px;
+                min-height: 16px;
+                border-radius: 999px;
+            }
+        """)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            ct_css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        box.append(self._lbl_br_pct)
+        box.append(self._br_scale)
+        box.append(self._lbl_ctemp)
+        box.append(self._ct_scale)
+
+        try:
+            ct_file = os.path.expanduser("~/.config/reimsbuntu/color_temp")
+            if os.path.exists(ct_file):
+                saved_k = int(open(ct_file).read().strip())
+                saved_k = max(2500, min(6500, saved_k))
+                self._ct_scale.set_value(6500 - saved_k)
+        except Exception:
+            pass
+
+        self._sync_screen_brightness()
+        GLib.timeout_add(1500, self._sync_screen_brightness)
+        return box
+
+    def _on_color_temp_changed(self, scale: Gtk.Scale) -> None:
+        offset = int(round(scale.get_value() / 100.0)) * 100
+        kelvin = 6500 - offset
+        self._lbl_ctemp.set_text(f"🌡 {kelvin}K")
+        os.makedirs(os.path.expanduser("~/.config/reimsbuntu"), exist_ok=True)
+        ct_file = os.path.expanduser("~/.config/reimsbuntu/color_temp")
+        try:
+            open(ct_file, "w").write(str(kelvin))
+        except Exception:
+            pass
+        if kelvin >= 6500:
+            subprocess.Popen(["redshift", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["redshift", "-P", "-O", str(kelvin)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _get_screen_brightness_pct(self) -> int:
+        for bpath in sorted(glob.glob("/sys/class/backlight/*/brightness")):
+            try:
+                bdir = os.path.dirname(bpath)
+                cur = int(open(bpath).read().strip())
+                mx = int(open(f"{bdir}/max_brightness").read().strip())
+                if mx > 0:
+                    return max(5, min(100, round(cur * 100 / mx)))
+            except Exception:
+                pass
+        return 100
+
+    def _sync_screen_brightness(self) -> bool:
+        if getattr(self, "_syncing_br", False) or (time.monotonic() - getattr(self, "_last_br_drag", 0.0) < 2.0):
+            return True
+        pct = self._get_screen_brightness_pct()
+        self._syncing_br = True
+        try:
+            if int(round(self._br_scale.get_value())) != pct:
+                self._br_scale.set_value(pct)
+            self._lbl_br_pct.set_text(f"☀ {pct}%")
+        finally:
+            self._syncing_br = False
+        return True
+
+    def _on_screen_br_changed(self, scale: Gtk.Scale) -> None:
+        if getattr(self, "_syncing_br", False):
+            return
+        self._last_br_drag = time.monotonic()
+        pct = max(5, min(100, int(round(scale.get_value()))))
+        self._lbl_br_pct.set_text(f"☀ {pct}%")
+        self._pending_br_pct = pct
+        if not getattr(self, "_br_apply_scheduled", False):
+            self._br_apply_scheduled = True
+            GLib.timeout_add(35, self._apply_pending_brightness)
+
+    def _apply_pending_brightness(self) -> bool:
+        self._br_apply_scheduled = False
+        pct = getattr(self, "_pending_br_pct", 100)
+        cmd = (
+            f"if ls /sys/class/backlight/*/brightness >/dev/null 2>&1; then "
+            f"  (brightnessctl -c backlight set {pct}% >/dev/null 2>&1 || "
+            f"   sudo -n brightnessctl -c backlight set {pct}% >/dev/null 2>&1 || "
+            f"   for b in /sys/class/backlight/*; do "
+            f"     mx=$(cat \"$b/max_brightness\" 2>/dev/null || echo 0); "
+            f"     [ \"$mx\" -gt 0 ] && echo $(( mx * {pct} / 100 )) | sudo -n tee \"$b/brightness\" >/dev/null 2>&1; "
+            f"   done); "
+            f"else "
+            f"  ddcutil setvcp 10 {pct} >/dev/null 2>&1 || true; "
+            f"fi"
+        )
+        subprocess.Popen(["bash", "-c", cmd])
+        return False
+
+    def _on_clean_clicked(self, btn: Gtk.Button) -> None:
+        btn.set_sensitive(False)
+        self._toasts.add_toast(Adw.Toast(title=tr("Очистка кэшей и дефрагментация ОЗУ..."), timeout=2))
+
+        def _done():
+            btn.set_sensitive(True)
+            self._toasts.add_toast(Adw.Toast(title=tr("Кэш очищен, оперативная память освобождена"), timeout=3))
+            return False
+
+        subprocess.Popen(["sudo", "/usr/local/bin/clean-system"])
+        GLib.timeout_add(1200, _done)
+
+    def _build_browser_top_btn(self) -> Gtk.Button:
+        btn = Gtk.Button(label="🌐 Браузер" if get_lang() == "ru" else "🌐 Browser", tooltip_text="Open Google in Browser")
+        cmd = (
+            'if [ -x /usr/bin/google-chrome-stable ] || [ -x /usr/bin/google-chrome ]; then '
+            '  BIN=$(command -v google-chrome-stable || command -v google-chrome); '
+            '  FLAGS="--no-first-run --password-store=basic"; '
+            '  [ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
+            '  nohup "$BIN" $FLAGS https://google.com >/dev/null 2>&1 & '
+            'elif [ -x /snap/bin/chromium ]; then '
+            '  nohup /snap/bin/chromium https://google.com >/dev/null 2>&1 & '
+            'elif command -v chromium >/dev/null 2>&1; then '
+            '  FLAGS="--no-first-run --password-store=basic"; '
+            '  [ "$(id -u)" = "0" ] && FLAGS="$FLAGS --no-sandbox --user-data-dir=/root/.config/chromium"; '
+            '  nohup chromium $FLAGS https://google.com >/dev/null 2>&1 & '
+            'else '
+            '  nohup xdg-open https://google.com >/dev/null 2>&1 & '
+            'fi'
+        )
+        btn.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", cmd]))
+        return btn
+
+    def _scan_reims_vms(self) -> list:
+        import glob
+        vms_dir = os.path.expanduser("~/.local/share/reims-ctl/vms")
+        found = [os.path.basename(os.path.dirname(x)) for x in sorted(glob.glob(f"{vms_dir}/*/vm.toml"))]
+        return found or ["tahoe"]
+
+    def _reims_bin(self) -> str:
+        import shutil
+        for cand in (
+            shutil.which("reims-ctl"),
+            os.path.expanduser("~/.cargo/bin/reims-ctl"),
+            os.path.expanduser("~/.local/bin/reims-ctl"),
+            "/usr/local/bin/reims-ctl",
+            "/usr/bin/reims-ctl",
+        ):
+            if cand and os.path.exists(cand):
+                return cand
+        return "reims-ctl"
+
+    def _scan_vulkan_icds(self) -> list:
+        icds = [("Auto (Default)", "auto", "")]
+        try:
+            out = subprocess.check_output(
+                [self._reims_bin(), "gpus"],
+                stderr=subprocess.STDOUT,
+                timeout=3.0,
+            ).decode("utf-8", "ignore")
+            for line in out.splitlines():
+                m = re.match(r"^\s*(\d+)\.\s+(.+?)\s+\[[^\]]+\]\s+(\S+\.json)\s*$", line)
+                if m:
+                    num, name, jpath = m.group(1), m.group(2).strip(), m.group(3)
+                    short_name = name.replace("(R)", "").replace("Laptop GPU", "").strip()
+                    icds.append((f"{num}. {short_name}", num, jpath))
+        except Exception:
+            pass
+        return icds
+
+    def _selected_vm_name(self) -> str:
+        if hasattr(self, "_dd_vm") and hasattr(self, "_vm_list"):
+            idx = self._dd_vm.get_selected()
+            if 0 <= idx < len(self._vm_list):
+                return self._vm_list[idx]
+        return "tahoe"
+
+    def _load_selected_vm_cfg(self) -> None:
+        vm = self._selected_vm_name()
+        toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
+        self._sync_disp = True
+        try:
+            raw = open(toml_p, encoding="utf-8").read()
+            m_mem = re.search(r"memory_mib\s*=\s*(\d+)", raw)
+            if m_mem:
+                gb_str = f"{int(round(int(m_mem.group(1)) / 1024))}G"
+                if gb_str in self._ram_options:
+                    self._dd_ram.set_selected(self._ram_options.index(gb_str))
+            m_cpu = re.search(r"cpus\s*=\s*(\d+)", raw)
+            if m_cpu and m_cpu.group(1) in self._cpu_options:
+                self._dd_cpu.set_selected(self._cpu_options.index(m_cpu.group(1)))
+            m_res = re.search(r'resolution\s*=\s*"([^"]+)"', raw)
+            if m_res and m_res.group(1) in self._res_options:
+                self._dd_res.set_selected(self._res_options.index(m_res.group(1)))
+            m_icd = re.search(r'driver_file\s*=\s*"([^"]+)"', raw)
+            if m_icd:
+                for i, (_, _, fp) in enumerate(self._gpu_icds):
+                    if fp and fp == m_icd.group(1):
+                        self._dd_gpu.set_selected(i)
+                        break
+            else:
+                self._dd_gpu.set_selected(0)
+            self._chk_fullscreen.set_active("borderless = true" in raw)
+            m_au = re.search(r"\[audio\]\s*enabled\s*=\s*(true|false)", raw)
+            if m_au:
+                self._chk_audio.set_active(m_au.group(1) == "true")
+        except Exception:
+            pass
+        finally:
+            self._sync_disp = False
+
+    def _on_vm_selected(self, _dd, _pspec) -> None:
+        self._load_selected_vm_cfg()
+        self._refresh_side_ui()
+
+    def _on_vm_param_changed(self, *_args) -> None:
+        if getattr(self, "_sync_disp", False):
+            return
+        vm = self._selected_vm_name()
+        mem_s = self._ram_options[self._dd_ram.get_selected()]
+        cpu_s = self._cpu_options[self._dd_cpu.get_selected()]
+        res_s = self._res_options[self._dd_res.get_selected()]
+        gpu_arg = self._gpu_icds[self._dd_gpu.get_selected()][1]
+        fs_b = "true" if self._chk_fullscreen.get_active() else "false"
+        au_b = "true" if self._chk_audio.get_active() else "false"
+        cmd = [
+            self._reims_bin(), "set", vm,
+            "--memory", mem_s,
+            "--cpus", cpu_s,
+            "--gpu", gpu_arg,
+            "--resolution", res_s,
+            "--borderless", fs_b,
+            "--audio", au_b,
+        ]
+        subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._refresh_side_ui()
+
+    def _on_open_device_manager(self, _btn) -> None:
+        dlg = Adw.Window(title=tr("Диспетчер устройств"), transient_for=self, modal=True, default_width=700, default_height=480)
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=14, margin_bottom=14, margin_start=16, margin_end=16)
+
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl_h = Gtk.Label(label=tr("Оборудование компьютера и состояние драйверов"), xalign=0.0, hexpand=True)
+        lbl_h.add_css_class("title-3")
+        hdr_box.append(lbl_h)
+        root_box.append(hdr_box)
+
+        scr = Gtk.ScrolledWindow(vexpand=True)
+        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        scr.set_child(list_box)
+        root_box.append(scr)
+
+        def _populate():
+            while ch := list_box.get_first_child():
+                list_box.remove(ch)
+
+            lspci_map = {}
+            try:
+                out = subprocess.check_output(["lspci", "-nn"], stderr=subprocess.DEVNULL, text=True)
+                for line in out.splitlines():
+                    if " " in line:
+                        sl, desc = line.split(" ", 1)
+                        lspci_map[sl] = desc
+            except Exception:
+                pass
+
+            unknown_items = []
+            ok_items = []
+
+            for dev in sorted(glob.glob("/sys/bus/pci/devices/*")):
+                try:
+                    slot = os.path.basename(dev).removeprefix("0000:")
+                    cls = open(f"{dev}/class").read().strip()
+                    ven = open(f"{dev}/vendor").read().strip()[2:]
+                    did = open(f"{dev}/device").read().strip()[2:]
+                    drv_p = f"{dev}/driver"
+                    drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
+                    title = lspci_map.get(slot, f"PCI Device [{ven}:{did}] (class {cls})")
+                    if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
+                        reason = tr("Нет драйвера ядра") if not drv else tr("Активен открытый драйвер nouveau (рекомендуется NVIDIA)")
+                        unknown_items.append((f"[{slot}] {title}", reason))
+                    else:
+                        ok_items.append((f"[{slot}] {title}", f"Driver: {drv}"))
+                except Exception:
+                    pass
+
+            for udev in sorted(glob.glob("/sys/bus/usb/devices/[0-9]-[0-9]*")):
+                if ":" in os.path.basename(udev):
+                    continue
+                try:
+                    prod = open(f"{udev}/product").read().strip() if os.path.exists(f"{udev}/product") else ""
+                    manuf = open(f"{udev}/manufacturer").read().strip() if os.path.exists(f"{udev}/manufacturer") else ""
+                    vid = open(f"{udev}/idVendor").read().strip() if os.path.exists(f"{udev}/idVendor") else "????"
+                    pid = open(f"{udev}/idProduct").read().strip() if os.path.exists(f"{udev}/idProduct") else "????"
+                    name = f"{manuf} {prod}".strip() or f"USB Device [{vid}:{pid}]"
+                    if "root hub" in name.lower():
+                        continue
+                    ifaces = glob.glob(f"{udev}/{os.path.basename(udev)}:*")
+                    drvs = sorted({os.path.basename(os.readlink(f"{ix}/driver")) for ix in ifaces if os.path.islink(f"{ix}/driver")})
+                    if not drvs:
+                        unknown_items.append((f"USB [{vid}:{pid}] {name}", tr("Устройство USB без привязанного драйвера")))
+                    else:
+                        ok_items.append((f"USB [{vid}:{pid}] {name}", f"Driver: {', '.join(drvs)}"))
+                except Exception:
+                    pass
+
+            # Блок 1: Нераспознанные устройства
+            sec_u = Gtk.Label(label=tr(f"⚠ Нераспознанные устройства и требующие внимания ({len(unknown_items)})"), xalign=0.0)
+            sec_u.add_css_class("heading")
+            list_box.append(sec_u)
+
+            if not unknown_items:
+                lbl_all_ok = Gtk.Label(label=tr("✔ Все устройства распознаны, неизвестных контроллеров не обнаружено."), xalign=0.0)
+                lbl_all_ok.add_css_class("dim-label")
+                list_box.append(lbl_all_ok)
+            else:
+                for title, reason in unknown_items:
+                    row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                    row.add_css_class("card")
+                    r_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=8, margin_bottom=8, margin_start=10, margin_end=10)
+                    l1 = Gtk.Label(label=title, xalign=0.0, wrap=True)
+                    l1.add_css_class("error")
+                    l2 = Gtk.Label(label=reason, xalign=0.0, wrap=True)
+                    l2.add_css_class("dim-label")
+                    r_in.append(l1)
+                    r_in.append(l2)
+                    row.append(r_in)
+                    list_box.append(row)
+
+            # Блок 2: Работающие устройства
+            sec_ok = Gtk.Label(label=tr(f"✔ Работающие устройства ({len(ok_items)})"), xalign=0.0)
+            sec_ok.add_css_class("heading")
+            sec_ok.set_margin_top(8)
+            list_box.append(sec_ok)
+
+            for title, drv_txt in ok_items:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                l1 = Gtk.Label(label=title, xalign=0.0, hexpand=True, ellipsize=3)
+                l2 = Gtk.Label(label=drv_txt, xalign=1.0)
+                l2.add_css_class("dim-label")
+                row.append(l1)
+                row.append(l2)
+                list_box.append(row)
+
+        _populate()
+
+        btn_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
+        btn_fix = Gtk.Button(label=tr("⚡ Подобрать драйверы"), tooltip_text=tr("Запустить автоматический подбор и установку драйверов"))
+        def _on_fix(_b):
+            dlg.close()
+            self._services_updating = True
+            self._btn_vm_start.set_sensitive(False)
+            subprocess.Popen(["sudo", "-n", "rm", "-f", "/var/lib/reimsbuntu/first_boot_probed.done"])
+            subprocess.Popen(["sudo", "-n", "/usr/local/bin/reimsbuntu-driver-prober"])
+        btn_fix.connect("clicked", _on_fix)
+
+        btn_rf = Gtk.Button(label="↻")
+        btn_rf.connect("clicked", lambda _: _populate())
+
+        btn_cl = Gtk.Button(label=tr("Закрыть"))
+        btn_cl.add_css_class("suggested-action")
+        btn_cl.connect("clicked", lambda _: dlg.close())
+
+        btn_bar.append(btn_rf)
+        btn_bar.append(btn_fix)
+        btn_bar.append(btn_cl)
+        root_box.append(btn_bar)
+        dlg.set_content(root_box)
+        dlg.present()
+
+    def _on_vm_start_configured(self, _btn) -> None:
+        if getattr(self, "_services_updating", False):
+            self._toasts.add_toast(Adw.Toast(title=tr("Дождитесь завершения обновления служб и драйверов"), timeout=3))
+            return
+        self._on_vm_param_changed()
+        vm = self._selected_vm_name()
+        mem_s = self._ram_options[self._dd_ram.get_selected()]
+        gb = int(mem_s.rstrip("G"))
+        if vm == "tahoe":
+            self._on_tahoe_run(None, gb)
+        else:
+            subprocess.Popen(["bash", "-c", f"reims-ctl start {vm} &"])
+            en = get_lang() == "en"
+            self._toasts.add_toast(Adw.Toast(title=f"Starting {vm} ({mem_s})..." if en else f"Запуск {vm} ({mem_s})...", timeout=3))
+
+    def _build_cmd_top_btn(self) -> Gtk.Button:
+        btn = Gtk.Button(label=">_ cmd", tooltip_text=tr("Открыть терминал"))
+        btn.connect("clicked", self._on_cmd_clicked)
+        return btn
+
+    def _build_reims_cli_btn(self) -> Gtk.Button:
+        btn = Gtk.Button(label="reims-ctl", tooltip_text=tr("Запустить консольную утилиту reims-ctl в терминале"))
+        btn.connect("clicked", self._on_reims_cli_clicked)
+        return btn
+
+    def _open_reims_cli_first_boot(self) -> bool:
+        if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
+            return False
+        cdir = os.path.expanduser("~/.config/reimsbuntu")
+        os.makedirs(cdir, exist_ok=True)
+        flag = f"{cdir}/first_boot_reims_cli.done"
+        if not os.path.exists(flag):
+            try:
+                open(flag, "w").write("1")
+                self._on_reims_cli_clicked(None)
+            except Exception:
+                pass
+        return False
+
+    def _on_reims_cli_clicked(self, _btn: Gtk.Button) -> None:
+        cmd = "for t in qterminal lxterminal x-terminal-emulator xterm; do command -v $t >/dev/null 2>&1 && exec $t -e bash -ic 'reims-ctl'; done"
+        subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _on_cmd_clicked(self, _btn: Gtk.Button) -> None:
+        cmd = "for t in qterminal lxterminal x-terminal-emulator xterm; do command -v $t >/dev/null 2>&1 && exec $t; done"
+        subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _is_tgpu_enabled(self) -> bool:
+        return os.path.exists("/tmp/tgpu.active")
+
+    def _build_tgpu_btn(self) -> Gtk.ToggleButton:
+        is_on = self._is_tgpu_enabled()
+        self._btn_tgpu = Gtk.ToggleButton(label="TGPU", active=is_on, tooltip_text=tr("Фиксировать высокие частоты RTX 3050 (P0 / Max Clock)"))
+        if is_on:
+            self._btn_tgpu.add_css_class("suggested-action")
+        self._syncing_tgpu_btn = False
+        self._btn_tgpu.connect("toggled", self._on_tgpu_btn_toggled)
+        GLib.timeout_add(1500, self._sync_tgpu_btn)
+        return self._btn_tgpu
+
+    def _on_tgpu_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if getattr(self, "_syncing_tgpu_btn", False):
+            return
+        active = btn.get_active()
+        hw_backend.set_gpu_performance(9999 if active else 0)
+        if active:
+            btn.add_css_class("suggested-action")
+            try: open("/tmp/tgpu.active", "w").write("1")
+            except Exception: pass
+            if os.path.exists("/usr/local/bin/gpu-max-perf"):
+                subprocess.Popen(["sudo", "-n", "/usr/local/bin/gpu-max-perf"])
+            self._toasts.add_toast(Adw.Toast(title=tr("TGPU включён: максимальная производительность GPU"), timeout=2))
+        else:
+            btn.remove_css_class("suggested-action")
+            try: os.remove("/tmp/tgpu.active")
+            except Exception: pass
+            if os.path.exists("/usr/local/bin/gpu-auto-perf"):
+                subprocess.Popen(["sudo", "-n", "/usr/local/bin/gpu-auto-perf"])
+            self._toasts.add_toast(Adw.Toast(title=tr("TGPU выключен: авто-режим частот GPU"), timeout=2))
+
+    def _sync_tgpu_btn(self) -> bool:
+        self._btn_tgpu.set_sensitive(True)
+        is_on = self._is_tgpu_enabled()
+        if self._btn_tgpu.get_active() != is_on:
+            self._syncing_tgpu_btn = True
+            self._btn_tgpu.set_active(is_on)
+            if is_on:
+                self._btn_tgpu.add_css_class("suggested-action")
+            else:
+                self._btn_tgpu.remove_css_class("suggested-action")
+            self._syncing_tgpu_btn = False
+        return True
+
+    def _build_settings_btn(self) -> Gtk.MenuButton:
+        prefs = self._load_ui_prefs()
+        dark = bool(prefs.get("dark", True))
+        opacity = float(prefs.get("opacity", 0.90))
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(14)
+        box.set_margin_bottom(14)
+        box.set_margin_start(16)
+        box.set_margin_end(16)
+        box.set_size_request(240, -1)
+
+        theme_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        theme_lbl = Gtk.Label(label=tr("Тёмная тема"), xalign=0.0, hexpand=True)
+        self._sw_dark = Gtk.Switch(active=dark, valign=Gtk.Align.CENTER)
+        self._sw_dark.connect("state-set", self._on_dark_toggled)
+        theme_row.append(theme_lbl)
+        theme_row.append(self._sw_dark)
+        box.append(theme_row)
+
+        box.append(Gtk.Separator())
+        lang_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lang_row.append(Gtk.Label(label="Language / Язык", xalign=0.0, hexpand=True))
+        dd_lang = Gtk.DropDown.new_from_strings(["English", "Русский"])
+        dd_lang.set_selected(1 if get_lang() == "ru" else 0)
+        def _on_lang_changed(dd, _pspec):
+            new_l = "ru" if dd.get_selected() == 1 else "en"
+            if new_l != get_lang():
+                set_lang(new_l)
+                import sys
+                self.close()
+                GLib.timeout_add(150, lambda: os.execv(sys.executable, [sys.executable, "-m", "reimsbuntu_gui"]))
+        dd_lang.connect("notify::selected", _on_lang_changed)
+        lang_row.append(dd_lang)
+        box.append(lang_row)
+
+        box.append(Gtk.Separator())
+
+        pop = Gtk.Popover(child=box)
+        pop.set_has_arrow(False)
+        btn = Gtk.MenuButton(icon_name="emblem-system-symbolic", popover=pop, tooltip_text=tr("Настройки внешнего вида"))
+        return btn
+
+    def _on_hud_toggled(self, _sw: Gtk.Switch, state: bool) -> bool:
+        if state:
+            subprocess.Popen(["bash", "-c", "pkill -f '/usr/local/bin/[c]pu-hud' 2>/dev/null; setsid /usr/local/bin/cpu-hud >/dev/null 2>&1 &"])
+            self._toasts.add_toast(Adw.Toast(title=tr("Угловой оверлей включён"), timeout=2))
+        else:
+            subprocess.Popen(["pkill", "-f", "/usr/local/bin/[c]pu-hud"])
+            self._toasts.add_toast(Adw.Toast(title=tr("Угловой оверлей выключен"), timeout=2))
+        return False
+
+    def _on_dark_toggled(self, _sw: Gtk.Switch, state: bool) -> bool:
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if state else Adw.ColorScheme.FORCE_LIGHT)
+        self._save_ui_prefs(state, 1.0)
+        return False
+
+    def _on_hud_opacity_changed(self, scale: Gtk.Scale) -> None:
+        val = scale.get_value()
+        self._lbl_hud_opacity.set_text(f"{int(round(val * 100))}%")
+        try:
+            cfg_dir = os.path.expanduser("~/.config/reimsbuntu")
+            os.makedirs(cfg_dir, exist_ok=True)
+            open(f"{cfg_dir}/hud_opacity", "w").write(f"{val:.2f}")
+        except Exception:
+            pass
+
+    def _on_opacity_changed(self, scale: Gtk.Scale) -> None:
+        import builtins
+        val = scale.get_value()
+        self.set_opacity(1.0)
+        if hasattr(builtins, "_apply_apple_theme"):
+            builtins._apply_apple_theme(alpha=val)
+        self._lbl_opacity.set_text(f"{int(round(val * 100))}%")
+        self._save_ui_prefs(self._sw_dark.get_active(), val)
+
+    def _on_close(self, _window) -> bool:
+        """Drop pending timers: both would touch widgets after teardown."""
+        for source in (self._brightness_source, self._resync_source):
+            if source:
+                GLib.source_remove(source)
+        self._brightness_source = self._resync_source = 0
+        self._curve_page.cancel_pending()
+        return False                         
+
+    def _build_banner(self, model: Model) -> Gtk.Box:
+        box = Gtk.Box(); box.set_visible(False); self._banner_box = box; self._banner_icon = Gtk.Image(); self._banner_label = Gtk.Label(); self._banner_tone = None; return box
+        """The banner box, kept so it can be re-stated without a restart: what
+        it says depends on the EC, which can break and be fixed while the window
+        is open."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.add_css_class("verbar")
+        self._banner_box = box
+        self._banner_icon = Gtk.Image()
+        self._banner_label = Gtk.Label(xalign=0.0, wrap=True)
+        box.append(self._banner_icon)
+        box.append(self._banner_label)
+        self._banner_tone = None
+        self._update_banner()
+        return box
+
+    def _update_banner(self) -> None:
+        state = banner_for(self._model, self._client.ec_status())
+        if state.tone is not self._banner_tone:
+            if self._banner_tone is not None:
+                self._banner_box.remove_css_class(self._banner_tone.css_class)
+            self._banner_box.add_css_class(state.tone.css_class)
+            self._banner_tone = state.tone
+        self._banner_icon.set_from_icon_name(state.icon)
+        self._banner_label.set_label(state.text)
+
+    def _build_hero(self) -> Gtk.Box:
+        self._cpu_gauge = TempGauge("CPU")
+        self._gpu_gauge = TempGauge("GPU")
+        gauges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        gauges.append(self._cpu_gauge)
+        gauges.append(self._gpu_gauge)
+
+        self._pill = Gtk.Label(halign=Gtk.Align.START)
+        self._pill.add_css_class("status-pill")
+
+        self._cpu_rpm, self._cpu_duty, cpu_block = self._build_fan_block("CPU fan")
+        self._gpu_rpm, self._gpu_duty, gpu_block = self._build_fan_block("GPU fan")
+        fans = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+        fans.append(cpu_block)
+        fans.append(gpu_block)
+
+        self._hero_paused = False
+        self._last_hero_telemetry = None
+        self._btn_hero_pause = Gtk.Button(label=tr("⏸ Пауза"))
+        self._btn_hero_pause.set_valign(Gtk.Align.CENTER)
+        self._btn_hero_pause.connect("clicked", self._on_hero_pause_toggle)
+
+        pill_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self._pill.set_hexpand(True)
+        pill_row.append(self._pill)
+        pill_row.append(self._btn_hero_pause)
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                       valign=Gtk.Align.CENTER, hexpand=True)
+        side.append(pill_row)
+        side.append(fans)
+
+        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+        hero.append(gauges)
+        hero.append(side)
+
+        self._hero_gauges = gauges
+        self._hero_fans = fans
+        self._show_waiting()
+        return hero
+
+    def _on_hero_pause_toggle(self, _btn) -> None:
+        self._hero_paused = not self._hero_paused
+        if self._hero_paused:
+            self._btn_hero_pause.set_label(tr("▶ Старт"))
+            self._btn_hero_pause.add_css_class("suggested-action")
+            self._hero_gauges.set_opacity(0.5)
+            self._hero_fans.set_opacity(0.5)
+            self._toasts.add_toast(Adw.Toast(title=tr("Визуальный мониторинг CPU/GPU на паузе (кулеры работают штатно)"), timeout=2))
+        else:
+            self._btn_hero_pause.set_label(tr("⏸ Пауза"))
+            self._btn_hero_pause.remove_css_class("suggested-action")
+            self._hero_gauges.set_opacity(1.0)
+            self._hero_fans.set_opacity(1.0)
+            if self._last_hero_telemetry is not None:
+                self._on_telemetry(self._last_hero_telemetry)
+            self._toasts.add_toast(Adw.Toast(title="Визуальный мониторинг CPU/GPU возобновлён", timeout=2))
+
+    def _build_fan_block(self, label: str) -> tuple[Gtk.Label, Gtk.Label, Gtk.Box]:
+        eyebrow = Gtk.Label(label=label.upper(), xalign=0.0)
+        eyebrow.add_css_class("eyebrow")
+
+        rpm = Gtk.Label(xalign=0.0)
+        rpm.add_css_class("rpm-value")
+        unit = Gtk.Label(label="rpm", xalign=0.0)
+        unit.add_css_class("metric-sub")
+        rpm_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        rpm_line.set_valign(Gtk.Align.BASELINE)
+        rpm_line.append(rpm)
+        rpm_line.append(unit)
+
+        duty = Gtk.Label(xalign=0.0)
+        duty.add_css_class("metric-sub")
+
+        block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        block.append(eyebrow)
+        block.append(rpm_line)
+        block.append(duty)
+        return rpm, duty, block
+
+    def _build_profiles(self) -> Gtk.Box:
+        self._now_label = Gtk.Label(xalign=1.0, hexpand=True,
+                                    halign=Gtk.Align.END)
+        self._now_label.add_css_class("metric-sub")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        header.append(_section_title(tr("Fan profile")))
+        header.append(self._now_label)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
+        row.add_css_class("linked")
+        self._profile_buttons: dict[str, Gtk.ToggleButton] = {}
+        group: Gtk.ToggleButton | None = None
+        for profile in profiles.SELECTABLE:
+            button = Gtk.ToggleButton()
+            button.add_css_class("profile-btn")
+            if profile.is_firmware:
+
+                button.add_css_class("firmware")
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            name = Gtk.Label(label=profile.label)
+            name.add_css_class("profile-name")
+            subtitle = Gtk.Label(label=profile.subtitle)
+            subtitle.add_css_class("profile-sub")
+            inner.append(name)
+            inner.append(subtitle)
+            button.set_child(inner)
+            button.set_tooltip_text(f"{profile.label} — {profile.subtitle}")
+            if group is None:
+                group = button
+            else:
+                button.set_group(group)
+            button.connect("toggled", self._on_profile_toggled, profile.id)
+            row.append(button)
+            self._profile_buttons[profile.id] = button
+            self._controls.append(button)
+
+        self._custom_button = Gtk.Button()
+        self._custom_button.add_css_class("profile-btn")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        name = Gtk.Label(label="Custom…")
+        name.add_css_class("profile-name")
+        subtitle = Gtk.Label(label="edit curve")
+        subtitle.add_css_class("profile-sub")
+        inner.append(name)
+        inner.append(subtitle)
+        self._custom_button.set_child(inner)
+        self._custom_button.set_tooltip_text("Draw your own temperature curve")
+        self._custom_button.connect("clicked", self._on_custom_clicked)
+        row.append(self._custom_button)
+        self._controls.append(self._custom_button)
+
+        escape = Gtk.Label(
+            label="Firmware hands the fans back to the laptop — always one click away.",
+            xalign=0.0, wrap=True)
+        escape.add_css_class("metric-sub")
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.append(header)
+        box.append(row)
+        box.append(escape)
+        return box
+
+    def _build_turbo(self) -> Gtk.Box:
+        self._turbo_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self._turbo_switch.set_tooltip_text(
+            "Let the CPU run faster than its base speed for short bursts")
+        self._turbo_switch.connect("notify::active", self._on_turbo_toggled)
+
+        title = _section_title("CPU turbo boost")
+        title.set_hexpand(True)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        header.append(title)
+        header.append(self._turbo_switch)
+        hint = Gtk.Label(
+            label="Off keeps the CPU at its base speed: cooler and quieter, "
+                  "but slower in short bursts. Your system's power mode can "
+                  "change this too.",
+            xalign=0.0, wrap=True)
+        hint.add_css_class("metric-sub")
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        section.append(header)
+        section.append(hint)
+
+        self._turbo_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                                  spacing=16)
+        self._turbo_box.append(section)
+        self._turbo_box.append(Gtk.Separator())
+        self._turbo_box.set_visible(False)                                   
+        return self._turbo_box
+
+    def _build_keyboard(self) -> Gtk.Box:
+        self._switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self._switch.set_tooltip_text("Turn the keyboard backlight on or off")
+        self._switch.connect("notify::active", self._on_switch_toggled)
+        self._controls.append(self._switch)
+
+        self._colour_label = Gtk.Label(xalign=1.0, hexpand=True,
+                                       halign=Gtk.Align.END)
+        self._colour_label.add_css_class("metric-sub")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        header.append(_section_title(tr("Keyboard light")))
+        header.append(self._colour_label)
+        header.append(self._switch)
+
+        swatch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._swatches: list[tuple[Gtk.Button, palette.RGB]] = []
+        for name, rgb in palette.SWATCHES:
+            button = self._build_swatch(name, rgb)
+            swatch_row.append(button)
+            self._swatches.append((button, rgb))
+            self._controls.append(button)
+
+        self._color_button = Gtk.ColorDialogButton(
+            dialog=Gtk.ColorDialog(title="Keyboard colour", with_alpha=False),
+            valign=Gtk.Align.CENTER)
+        self._color_button.set_tooltip_text("Pick any colour")
+        self._color_button.connect("notify::rgba", self._on_custom_colour)
+        self._controls.append(self._color_button)
+        swatch_row.append(self._color_button)
+
+        brightness_label = Gtk.Label(label=tr("Brightness"), xalign=0.0)
+        brightness_label.add_css_class("row-label")
+        self._brightness = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+
+        self._brightness.set_draw_value(False)
+        self._brightness.set_value_pos(Gtk.PositionType.RIGHT)
+        self._brightness.set_hexpand(True)
+        self._brightness.connect("value-changed", self._on_brightness_changed)
+        self._controls.append(self._brightness)
+
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                       hexpand=True, valign=Gtk.Align.CENTER)
+        left.append(swatch_row)
+        left.append(brightness_label)
+        left.append(self._brightness)
+
+        self._preview = KeyboardPreview()
+
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
+        body.append(left)
+        body.append(self._preview)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.append(header)
+        box.append(body)
+        return box
+
+    def _build_swatch(self, name: str, rgb: palette.RGB) -> Gtk.Button:
+        """A button that paints itself in the exact colour it will send, so the
+        swatch is a truthful sample rather than a themed approximation."""
+        area = Gtk.DrawingArea()
+        area.set_content_width(26)
+        area.set_content_height(26)
+        area.set_draw_func(self._draw_swatch, rgb)
+
+        button = Gtk.Button(child=area)
+        button.add_css_class("swatch")
+        button.set_tooltip_text(name)
+
+        button.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        button.connect("clicked", self._on_swatch_clicked, rgb)
+        return button
+
+    @staticmethod
+    def _draw_swatch(_area, cr, width, height, rgb) -> None:
+        r, g, b = (c / 255 for c in rgb)
+        cr.set_source_rgb(r, g, b)
+        cr.arc(width / 2, height / 2, min(width, height) / 2 - 1, 0, math.tau)
+        cr.fill()
+
+    def _on_profile_toggled(self, button: Gtk.ToggleButton, profile_id: str) -> None:
+        if self._syncing or not button.get_active():
+            return
+        self._client.set_profile(profile_id)
+
+    def _on_custom_clicked(self, _button) -> None:
+        self._curve_page.sync_from_daemon()
+        self._nav.push_by_tag("curve")
+
+    def _on_turbo_toggled(self, switch: Gtk.Switch, _param) -> None:
+        if self._syncing:
+            return
+        self._client.set_turbo_boost(switch.get_active())
+
+    def _on_switch_toggled(self, switch: Gtk.Switch, _param) -> None:
+        if self._syncing:
+            return
+        self._client.set_keyboard_enabled(switch.get_active())
+        self._echo_preview()
+
+    def _on_swatch_clicked(self, _button, rgb: palette.RGB) -> None:
+        if self._syncing:
+            return
+        self._apply_colour(rgb)
+
+    def _on_custom_colour(self, button: Gtk.ColorDialogButton, _param) -> None:
+        if self._syncing:
+            return
+        self._apply_colour(_rgb_from_rgba(button.get_rgba()))
+
+    def _apply_colour(self, rgb: palette.RGB) -> None:
+        self._client.set_keyboard_color(*rgb)
+
+        was_syncing, self._syncing = self._syncing, True
+        try:
+            self._switch.set_active(True)
+        finally:
+            self._syncing = was_syncing
+
+        self._select_swatch(rgb)
+        self._echo_preview(rgb)
+
+    def _on_brightness_changed(self, scale: Gtk.Scale) -> None:
+        if self._syncing:
+            return
+
+        self._pending_brightness = int(scale.get_value())
+        self._echo_preview()                                      
+        if self._brightness_source:
+            GLib.source_remove(self._brightness_source)
+        self._brightness_source = GLib.timeout_add(
+            _BRIGHTNESS_DEBOUNCE_MS, self._send_brightness)
+
+    def _send_brightness(self) -> bool:
+        self._brightness_source = 0
+        pending, self._pending_brightness = self._pending_brightness, None
+        if pending is not None:
+            self._client.set_keyboard_brightness(pending)
+        return GLib.SOURCE_REMOVE
+
+    def _sync_from_daemon(self) -> None:
+        """Pull the authoritative state back out of the daemon's properties."""
+        self._syncing = True
+        try:
+
+            self._update_banner()
+            profile = self._client.active_profile() or self._last_profile
+            if profile:
+                self._last_profile = profile
+                shown = GLib.markup_escape_text(profiles.display_name(profile))
+                self._now_label.set_markup(f"Now: <b>{shown}</b>")
+                target = self._profile_buttons.get(profile)
+                if target is not None:
+                    target.set_active(True)                               
+                else:
+
+                    for button in self._profile_buttons.values():
+                        button.set_active(False)
+
+                if profile == profiles.CUSTOM:
+                    self._custom_button.add_css_class("chosen")
+                else:
+                    self._custom_button.remove_css_class("chosen")
+            self._curve_page.sync_from_daemon()
+            self._update_turbo()
+            keyboard = self._client.keyboard_state()
+            if keyboard:
+                self._switch.set_active(keyboard.enabled)
+                if self._brightness_source == 0:
+
+                    self._brightness.set_value(keyboard.brightness_pct)
+                    self._brightness.set_draw_value(True)                  
+                self._select_swatch(keyboard.rgb)
+                self._preview.update(keyboard.rgb, enabled=keyboard.enabled,
+                                     brightness_pct=keyboard.brightness_pct)
+        finally:
+            self._syncing = False
+
+    def _select_swatch(self, rgb: palette.RGB) -> None:
+        match = palette.name_for(rgb)
+        self._colour_label.set_text(match or "Custom colour")
+        for button, value in self._swatches:
+            chosen = bool(match) and value == tuple(rgb)
+            if chosen:
+                button.add_css_class("selected")
+            else:
+                button.remove_css_class("selected")
+
+            button.update_state([Gtk.AccessibleState.PRESSED], [int(
+                Gtk.AccessibleTristate.TRUE if chosen else Gtk.AccessibleTristate.FALSE)])
+        was_syncing = self._syncing
+        self._syncing = True                                            
+        try:
+            colour = Gdk.RGBA()
+            colour.red, colour.green, colour.blue = (c / 255 for c in rgb)
+            colour.alpha = 1.0
+            self._color_button.set_rgba(colour)
+        finally:
+            self._syncing = was_syncing
+
+    def _echo_preview(self, rgb: palette.RGB | None = None) -> None:
+        """Repaint the preview from what the widgets currently show."""
+        if rgb is None:
+            rgb = _rgb_from_rgba(self._color_button.get_rgba())
+        self._preview.update(rgb, enabled=self._switch.get_active(),
+                             brightness_pct=int(self._brightness.get_value()))
+
+    def _on_telemetry(self, t: Telemetry) -> None:
+        try:
+            open("/tmp/reimsbuntu_telem.json", "w").write(f'{{"cpu_rpm":{t.fan1_rpm},"gpu_rpm":{t.fan2_rpm},"cpu_duty":{t.fan1_duty_pct},"gpu_duty":{t.fan2_duty_pct}}}')
+        except Exception:
+            pass
+        self._last_hero_telemetry = t
+        self._curve_page.on_telemetry(t)
+        if getattr(self, "_hero_paused", False):
+            return
+        self._cpu_gauge.set_temp(t.cpu_temp)
+        self._gpu_gauge.set_temp(t.gpu_temp)
+        text, band = temperature.summary(t.cpu_temp, t.gpu_temp)
+        self._set_pill(text, band.value)                               
+        self._cpu_rpm.set_text(_rpm(t.fan1_rpm))
+        self._gpu_rpm.set_text(_rpm(t.fan2_rpm))
+        self._cpu_duty.set_text(f"{t.fan1_duty_pct}% duty")
+        self._gpu_duty.set_text(f"{t.fan2_duty_pct}% duty")
+
+    def _on_availability(self, available: bool) -> None:
+        if not available:
+            self._show_waiting()
+        self._update_sensitivity()
+
+    def _controls_usable(self) -> bool:
+        """Controls need a daemon to talk to, and an unsupported machine must
+        not be written to at all (DESIGN.md / PRODUCT.md safety invariants)."""
+        supported = self._model.support is not Support.UNSUPPORTED
+        return supported and self._client.available
+
+    def _update_sensitivity(self) -> None:
+        usable = self._controls_usable()
+        for widget in self._controls:
+            widget.set_sensitive(usable)
+        self._curve_page.set_controls_sensitive(usable)
+        self._update_turbo()
+
+    def _update_turbo(self) -> None:
+        return
+        """Show, lock and set the turbo row from the daemon's live state. Moving
+        the switch fires the same signal a click does, hence the guard."""
+        state = turbo.row(self._client.turbo_state(), self._controls_usable())
+        self._turbo_box.set_visible(state.visible)
+        self._turbo_switch.set_sensitive(state.sensitive)
+        syncing, self._syncing = self._syncing, True
+        try:
+            self._turbo_switch.set_active(state.active)
+        finally:
+            self._syncing = syncing
+
+    def show_error(self, message: str) -> None:
+        """A refused or rejected write surfaces inline, never silently — and the
+        controls snap back, so a failed click never leaves a button claiming
+        something the daemon did not do. Public because the app routes
+        tray-originated failures here too when the window is on screen."""
+
+        self._toasts.add_toast(Adw.Toast(title=message, timeout=0))
+
+        if self._resync_source == 0:
+            self._resync_source = GLib.idle_add(self._resync)
+
+    def _resync(self) -> bool:
+        self._resync_source = 0
+        self._sync_from_daemon()
+        GLib.timeout_add(1200, self._open_reims_cli_first_boot)
+        return GLib.SOURCE_REMOVE
+
+    def _show_waiting(self) -> None:
+        self._cpu_gauge.set_temp(None)
+        self._gpu_gauge.set_temp(None)
+        hw = hw_backend.detect_hardware(); self._set_pill(f"{hw['cpu_model'][:36]} · Native Kernel Mode", "ok")
+        for lbl in (self._cpu_rpm, self._gpu_rpm):
+            lbl.set_text("—")
+        for lbl in (self._cpu_duty, self._gpu_duty):
+            lbl.set_text("")
+
+    def _set_pill(self, text: str, band_css: str | None) -> None:
+        self._pill.set_text(text)
+        for b in temperature.Band:
+            self._pill.remove_css_class(b.value)
+        if band_css:
+            self._pill.add_css_class(band_css)

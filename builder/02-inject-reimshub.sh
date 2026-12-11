@@ -1,0 +1,200 @@
+#!/bin/bash
+set -e
+
+ROOTFS="$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs"
+
+cleanup_mounts() {
+    for fs in run sys proc dev/pts dev; do
+        sudo umount -lf "$ROOTFS/$fs" 2>/dev/null || true
+    done
+}
+trap cleanup_mounts EXIT
+
+echo "=== [1/5] Installing GRUB EFI/BIOS & Disk Tools into rootfs ==="
+for fs in dev proc sys; do
+    sudo mount --bind "/$fs" "$ROOTFS/$fs"
+done
+sudo mount -t devpts devpts "$ROOTFS/dev/pts"
+sudo mount -t tmpfs tmpfs "$ROOTFS/run"
+printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee "$ROOTFS/etc/resolv.conf" > /dev/null
+
+if [ -f $HOME/gigactl_1.0.2_amd64.deb ]; then
+    sudo cp -f $HOME/gigactl_1.0.2_amd64.deb "$ROOTFS/tmp/gigactl.deb"
+fi
+if [ -d /usr/src/tuxedo-keyboard-3.2.10 ]; then
+    sudo mkdir -p "$ROOTFS/usr/src"
+    sudo cp -a /usr/src/tuxedo-keyboard-3.2.10 "$ROOTFS/usr/src/"
+fi
+
+sudo chroot "$ROOTFS" /bin/bash -c '
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+    grub-efi-amd64 grub-efi-amd64-bin grub-pc-bin efibootmgr dosfstools parted rsync squashfs-tools network-manager picom dkms linux-headers-generic pciutils usbutils ubuntu-drivers-common
+if [ -f /tmp/gigactl.deb ]; then
+    dpkg -i /tmp/gigactl.deb || apt-get install -f -y --no-install-recommends || true
+    rm -f /tmp/gigactl.deb
+fi
+if [ -d /usr/src/tuxedo-keyboard-3.2.10 ]; then
+    KVER=$(ls -1 /lib/modules | sort -V | tail -n 1)
+    dkms add -m tuxedo-keyboard -v 3.2.10 2>/dev/null || true
+    dkms build -m tuxedo-keyboard -v 3.2.10 -k "$KVER" || true
+    dkms install -m tuxedo-keyboard -v 3.2.10 -k "$KVER" || true
+fi
+apt-get clean
+'
+
+echo "=== [2/5] Copying Reimsbuntu GUI, Installer, HUD, TDP & Reims binaries into rootfs ==="
+sudo rm -rf "$ROOTFS/usr/lib/reimsbuntu"
+sudo mkdir -p "$ROOTFS/usr/lib/reimsbuntu" "$ROOTFS/usr/bin" "$ROOTFS/usr/local/bin" "$ROOTFS/usr/share/xsessions" "$ROOTFS/etc/sddm.conf.d" "$ROOTFS/etc/polkit-1/rules.d" "$ROOTFS/etc/modules-load.d"
+sudo cp -a ${SRC_DIR:-./src}/reimsbuntu_gui "$ROOTFS/usr/lib/reimsbuntu/"
+sudo cp -a /usr/bin/reimsbuntu-gui "$ROOTFS/usr/bin/"
+sudo cp -a ${INSTALLER_PY:-./installer/Reimsbuntu-Installer.py} "$ROOTFS/usr/local/bin/reimsbuntu-installer"
+sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-installer"
+
+if [ -d /opt/throttled ] && [ -f /etc/systemd/system/throttled.service ]; then
+    sudo mkdir -p "$ROOTFS/usr/share/reimsbuntu/throttled-bundle/opt" "$ROOTFS/usr/share/reimsbuntu/throttled-bundle/etc"
+    sudo cp -a /opt/throttled "$ROOTFS/usr/share/reimsbuntu/throttled-bundle/opt/"
+    sudo cp -f /etc/throttled.conf "$ROOTFS/usr/share/reimsbuntu/throttled-bundle/etc/"
+    sudo cp -f /etc/systemd/system/throttled.service "$ROOTFS/usr/share/reimsbuntu/throttled-bundle/etc/"
+fi
+
+sudo cp -a /usr/local/bin/cpu-hud "$ROOTFS/usr/local/bin/" 2>/dev/null || true
+sudo cp -a /usr/local/bin/tdp-* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
+sudo cp -f /usr/local/bin/remisbuntu-bg.py "$ROOTFS/usr/local/bin/reimsbuntu-bg.py" 2>/dev/null || true
+
+for bin in reims-ctl reims-vgpu; do
+    BIN_PATH=$(which "$bin" 2>/dev/null || find $HOME /usr/local /opt -name "$bin" -type f 2>/dev/null | head -n 1)
+    if [ -n "$BIN_PATH" ] && [ -f "$BIN_PATH" ]; then
+        sudo cp -a "$BIN_PATH" "$ROOTFS/usr/local/bin/$bin"
+        sudo chmod +x "$ROOTFS/usr/local/bin/$bin"
+    fi
+done
+
+printf "tuxedo_keyboard\nclevo_acpi\nclevo_wmi\n" | sudo tee "$ROOTFS/etc/modules-load.d/reimsbuntu-fans.conf" > /dev/null
+
+cat << 'POLKIT_EOF' | sudo tee "$ROOTFS/etc/polkit-1/rules.d/49-reimsbuntu-power.rules" > /dev/null
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.login1.") === 0 && subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
+POLKIT_EOF
+
+sudo python3 - << 'PYOB'
+import pathlib
+rc = pathlib.Path("$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/xdg/openbox/rc.xml")
+if rc.exists():
+    s = rc.read_text(encoding="utf-8")
+    tag = "</applications>"
+    rule = '<!-- ReimsbuntuMaximize --><application type="normal"><maximized>yes</maximized></application>' + tag
+    if "ReimsbuntuMaximize" not in s and tag in s:
+        s = s.replace(tag, rule)
+        rc.write_text(s, encoding="utf-8")
+        sk = pathlib.Path("$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/skel/.config/openbox")
+        sk.mkdir(parents=True, exist_ok=True)
+        (sk / "rc.xml").write_text(s, encoding="utf-8")
+PYOB
+
+echo "=== [3/5] Creating direct X11 session (Wizard on Live ISO, Shell after install) ==="
+cat << 'SESEOF' | sudo tee "$ROOTFS/usr/local/bin/reimsbuntu-session" > /dev/null
+#!/bin/bash
+export XDG_CURRENT_DESKTOP=Reimsbuntu
+export GDK_BACKEND=x11
+
+picom --backend xrender -b >/dev/null 2>&1 &
+/usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
+
+if [ ! -f /etc/reimsbuntu/installed ]; then
+    while true; do
+        sudo -E /usr/local/bin/reimsbuntu-installer >>/tmp/reimsbuntu-installer.log 2>&1
+        sleep 1
+    done
+else
+    while true; do
+        /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1
+        sleep 1
+    done
+fi
+SESEOF
+sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-session"
+
+cat << 'XSEOF' | sudo tee "$ROOTFS/usr/share/xsessions/reimsbuntu.desktop" > /dev/null
+[Desktop Entry]
+Name=Reimsbuntu Shell
+Comment=Direct Reimsbuntu GTK4 Desktop & VM Hub
+Exec=/usr/local/bin/reimsbuntu-session
+Type=Application
+XSEOF
+
+echo "=== [4/5] Branding OS as Reimsbuntu 1.0 & configuring ZRAM / SDDM ==="
+cat << 'OSEOF' | sudo tee "$ROOTFS/etc/os-release" > /dev/null
+PRETTY_NAME="Reimsbuntu 1.0 (x86_64)"
+NAME="Reimsbuntu"
+VERSION_ID="1.0"
+VERSION="1.0 (Resolute Core)"
+ID=reimsbuntu
+ID_LIKE=ubuntu
+HOME_URL="https://github.com"
+OSEOF
+
+cat << 'ZRAMEOF' | sudo tee "$ROOTFS/etc/systemd/zram-generator.conf" > /dev/null
+[zram0]
+zram-size = ram
+compression-algorithm = zstd
+swap-priority = 100
+ZRAMEOF
+
+cat << 'CASPEOF' | sudo tee "$ROOTFS/etc/casper.conf" > /dev/null
+export USERNAME="reims"
+export USERFULLNAME="Reimsbuntu Live"
+export HOST="reimsbuntu"
+export BUILD_SYSTEM="Ubuntu"
+CASPEOF
+
+cat << 'SDDMEOF' | sudo tee "$ROOTFS/etc/sddm.conf.d/reimsbuntu.conf" > /dev/null
+[Autologin]
+User=reims
+Session=reimsbuntu
+SDDMEOF
+
+echo "=== [5/5] Setting up live user 'reims' & enabling services ==="
+sudo chroot "$ROOTFS" /bin/bash -c '
+id -u reims &>/dev/null || useradd -m -s /bin/bash -G sudo,video,audio,render,kvm,plugdev reims
+echo "reims:reims" | chpasswd
+echo "reims ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/reims-nopasswd
+chmod 0440 /etc/sudoers.d/reims-nopasswd
+systemctl enable NetworkManager sddm
+systemctl enable gigactl.service
+rm -f /etc/xdg/autostart/*giga* /usr/share/applications/*giga* /usr/bin/gigactl-gui /usr/local/bin/gigactl-gui
+ 2>/dev/null || true
+systemctl mask casper-md5check.service 2>/dev/null || true
+'
+
+sudo chown -R 1000:1000 "$ROOTFS/home/reims"
+cleanup_mounts
+
+grep -q "^VERSION_CODENAME=" "$ROOTFS/etc/os-release" || echo "VERSION_CODENAME=resolute" >> "$ROOTFS/etc/os-release"
+# Установка on-demand утилит полноценной ОС (0 фоновых демонов)
+if ! chroot "$ROOTFS" which mpv >/dev/null 2>&1; then
+    echo "=== [6/5] Installing zero-background desktop tools (ntfs/exfat, mpv, xarchiver, scrot, fonts) ==="
+    mount --bind /dev "$ROOTFS/dev" 2>/dev/null || true
+    mount --bind /proc "$ROOTFS/proc" 2>/dev/null || true
+    mount --bind /sys "$ROOTFS/sys" 2>/dev/null || true
+    cp -L /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
+    chroot "$ROOTFS" bash -c "DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y --no-install-recommends udisks2 gvfs ntfs-3g exfatprogs dosfstools xarchiver p7zip-full unzip mpv scrot xclip fonts-noto-color-emoji"
+    umount -lf "$ROOTFS/sys" "$ROOTFS/proc" "$ROOTFS/dev" 2>/dev/null || true
+fi
+
+
+# Разрешаем монтирование внутренних разделов и USB-дисков в pcmanfm-qt без пароля
+mkdir -p "$ROOTFS/etc/polkit-1/rules.d"
+cat << 'PKRULE' > "$ROOTFS/etc/polkit-1/rules.d/49-reimsbuntu-udisks.rules"
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.udisks2.") === 0 && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+PKRULE
+
+echo "STEP_2_INJECT_REIMSHUB_OK"

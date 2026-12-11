@@ -1,0 +1,14 @@
+#!/bin/bash
+sync
+echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+apt-get clean 2>/dev/null || true
+apt-get autoremove -y >/dev/null 2>&1 || true
+journalctl --vacuum-size=50M >/dev/null 2>&1 || true
+rm -rf /home/*/.cache/thumbnails/* /root/.cache/thumbnails/* /tmp/*.tmp 2>/dev/null || true
+fstrim -av >/dev/null 2>&1 || true
+ROOT_DEV=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+ROOT_FS=$(findmnt -n -o FSTYPE / 2>/dev/null || true)
+if [ "$ROOT_FS" = "ext4" ] && command -v e4defrag >/dev/null 2>&1 && [ -n "$ROOT_DEV" ]; then
+    e4defrag "$ROOT_DEV" >/dev/null 2>&1 || true
+fi

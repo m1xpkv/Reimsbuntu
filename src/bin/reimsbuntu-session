@@ -1,0 +1,28 @@
+#!/bin/bash
+setxkbmap -layout us,ru -option grp:alt_shift_toggle 2>/dev/null || true
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+    exec dbus-run-session -- "$0" "$@"
+fi
+
+export DISPLAY=${DISPLAY:-:0}
+export XDG_CURRENT_DESKTOP=Reimsbuntu
+export GDK_BACKEND=x11
+export GSK_RENDERER=cairo
+
+xrandr --auto 2>/dev/null || true
+xsetroot -solid "#0A0A0E" 2>/dev/null || true
+xfwm4 --compositor=off >/dev/null 2>&1 &
+
+if grep -q "boot=live" /proc/cmdline && [ ! -f /etc/reimsbuntu/installed ]; then
+    while true; do
+        sudo -E /usr/local/bin/reimsbuntu-installer
+        sleep 1
+    done
+fi
+
+/usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
+picom >/dev/null 2>&1 &
+while true; do
+    /usr/bin/reimsbuntu-gui
+    sleep 0.5
+done
