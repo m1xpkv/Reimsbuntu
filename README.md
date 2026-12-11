@@ -73,11 +73,11 @@ Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu
 * **Virtualization & Launch (`reims-ctl`, `reimsvgpu`):** Virtual machine launch logic, memory/CPU core allocation, and GPU passthrough (`VFIO GPU Passthrough`) mechanisms are adapted from the open-source **[Reims (`reims-vgpu`)](https://github.com/steelbrain/reims-vgpu)** repository.
 ---
 
-## System Requirements
+## System Requirements (Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H)
 
 ### 1. Reimsbuntu 1.0 Operating System (x86_64)
 
-Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H
+
 
 | Component | Minimum Requirements | Recommended Requirements |
 | :--- | :--- | :--- |
