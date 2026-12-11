@@ -77,6 +77,8 @@ Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu
 
 ### 1. Reimsbuntu 1.0 Operating System (x86_64)
 
+Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H
+
 | Component | Minimum Requirements | Recommended Requirements |
 | :--- | :--- | :--- |
 | **Processor (CPU)** | Any 64-bit **x86_64** (`amd64` — Intel / AMD) | Quad-core **Intel Core i5/i7** (8th Gen+) or **AMD Ryzen 5/7** |
