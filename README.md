@@ -1,17 +1,28 @@
-
 <p align="center">
-  <img src="https://github.com/m1xpkv/Reimsbuntu/blob/main/docs/banner.png" alt="Reimsbuntu Banner" width="100%">
+  <a href="https://github.com/m1xpkv/reimsbuntu">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/banner.png" alt="Reimsbuntu Banner" width="100%">
+  </a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/version.svg" alt="Version">
-  <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/arch.svg" alt="Arch">
-  <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/ui.svg" alt="UI">
+  <a href="https://github.com/m1xpkv/reimsbuntu/releases">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/version.svg" alt="Version">
+  </a>
+  <a href="#features">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/arch.svg" alt="Arch">
+  </a>
+  <a href="#features">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/ui.svg" alt="UI">
+  </a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/ota.svg" alt="OTA">
-  <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/license.svg" alt="License">
+  <a href="#updates">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/ota.svg" alt="OTA">
+  </a>
+  <a href="https://github.com/m1xpkv/reimsbuntu/blob/main/LICENSE">
+    <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/license.svg" alt="License">
+  </a>
 </p>
 
 # Reimsbuntu 1.0 (x86_64)
