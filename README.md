@@ -1,3 +1,8 @@
+
+<p align="center">
+  <img src="https://github.com/m1xpkv/Reimsbuntu/blob/main/docs/banner.png" alt="Reimsbuntu Banner" width="100%">
+</p>
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/version.svg" alt="Version">
   <img src="https://raw.githubusercontent.com/m1xpkv/reimsbuntu/main/docs/badges/arch.svg" alt="Arch">
