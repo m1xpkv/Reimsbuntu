@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img src="https://shields.io" alt="Version">
-  <img src="https://shields.io" alt="Arch">
-  <img src="https://shields.io" alt="UI">
-  <img src="https://shields.io" alt="OTA">
-  <img src="https://shields.io" alt="License">
+  <img src="docs/badges/version.svg" alt="Version">
+  <img src="docs/badges/arch.svg" alt="Arch">
+  <img src="docs/badges/ui.svg" alt="UI">
+  <img src="docs/badges/ota.svg" alt="OTA">
+  <img src="docs/badges/license.svg" alt="License">
 </p>
 
 # Reimsbuntu 1.0 (x86_64)

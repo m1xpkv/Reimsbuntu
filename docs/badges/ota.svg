@@ -1,0 +1,9 @@
+<svg xmlns="http://w3.org" width="204" height="28" role="img" aria-label="UPDATES: OTA via GitHub">
+  <rect width="82" height="28" rx="4" fill="#1e293b"/>
+  <rect x="78" width="126" height="28" rx="4" fill="#10b981"/>
+  <rect x="78" width="8" height="28" fill="#10b981"/>
+  <g fill="#ffffff" text-anchor="middle" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-weight="bold" font-size="11">
+    <text x="41.0" y="18">UPDATES</text>
+    <text x="143.0" y="18">OTA via GitHub</text>
+  </g>
+</svg>
