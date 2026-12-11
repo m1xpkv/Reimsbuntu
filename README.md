@@ -1,3 +1,15 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Reimsbuntu 1.0 Banner" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://shields.io" alt="Version">
+  <img src="https://shields.io" alt="Arch">
+  <img src="https://shields.io" alt="UI">
+  <img src="https://shields.io" alt="OTA">
+  <img src="https://shields.io" alt="License">
+</p>
+
 # Reimsbuntu 1.0 (x86_64)
 
 A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Libadwaita) with zero background overhead, hardware cooling and power limit (`TDP`) control, a corner `HUD` overlay, automatic driver detection, and built-in **Reims (macOS KVM/VFIO)** virtualization support.
