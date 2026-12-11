@@ -77,18 +77,34 @@ def get_turbo_boost() -> bool:
 
 def set_power_limits(pl1_w: int, pl2_w: int) -> None:
     hw = detect_hardware()
-    if hw["cpu_vendor"] == "amd" and hw["has_ryzenadj"]:
-        subprocess.Popen(["sudo", "-n", "ryzenadj", f"--stapm-limit={pl1_w*1000}", f"--slow-limit={pl1_w*1000}", f"--fast-limit={pl2_w*1000}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # 1. AMD Ryzen (ryzenadj + powercap fallback)
+    if hw["cpu_vendor"] == "amd":
+        if hw["has_ryzenadj"]:
+            subprocess.Popen(
+                ["sudo", "-n", "ryzenadj", f"--stapm-limit={pl1_w*1000}", f"--slow-limit={pl1_w*1000}", f"--fast-limit={pl2_w*1000}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+        for base in ("/sys/class/powercap/amd-rapl:0", "/sys/class/powercap/intel-rapl:0"):
+            for idx, w in ((0, pl1_w), (1, pl2_w)):
+                c = f"{base}/constraint_{idx}_power_limit_uw"
+                if os.path.exists(c):
+                    subprocess.run(["sudo", "-n", "tee", c], input=str(w * 1_000_000).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
-    if hw["cpu_vendor"] == "intel" and hw["has_throttled"]:
-        cfg = f"[GENERAL]\nEnabled: True\nSysfs_Power_Path: /sys/class/powercap/intel-rapl:0\n[AC]\nUpdate_Rate_s: 5\nPL1_Tdp_W: {pl1_w}\nPL1_Duration_s: 28\nPL2_Tdp_W: {pl2_w}\nPL2_Duration_S: 0.002\n[BATTERY]\nUpdate_Rate_s: 30\nPL1_Tdp_W: {min(pl1_w, 25)}\nPL1_Duration_s: 28\nPL2_Tdp_W: {min(pl2_w, 35)}\nPL2_Duration_S: 0.002\n"
-        subprocess.run(["sudo", "-n", "tee", "/etc/throttled.conf"], input=cfg.encode(), stdout=subprocess.DEVNULL)
-        subprocess.Popen(["sudo", "-n", "systemctl", "restart", "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return
+
+    # 2. Intel (мгновенная запись в RAPL + обновление /etc/throttled.conf при наличии)
     for idx, w in ((0, pl1_w), (1, pl2_w)):
         c = f"/sys/class/powercap/intel-rapl:0/constraint_{idx}_power_limit_uw"
         if os.path.exists(c):
-            subprocess.run(["sudo", "-n", "tee", c], input=str(w * 1_000_000).encode(), stdout=subprocess.DEVNULL)
+            subprocess.run(["sudo", "-n", "tee", c], input=str(w * 1_000_000).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if hw["has_throttled"] or os.path.exists("/etc/throttled.conf"):
+        cfg = (
+            f"[GENERAL]\nEnabled: True\nSysfs_Power_Path: /sys/class/powercap/intel-rapl:0\n\n"
+            f"[AC]\nUpdate_Rate_s: 5\nPL1_TDP_W: {pl1_w}\nPL1_Duration_s: 28\nPL2_TDP_W: {pl2_w}\nPL2_Duration_S: 0.002\n\n"
+            f"[BATTERY]\nUpdate_Rate_s: 30\nPL1_TDP_W: {min(pl1_w, 25)}\nPL1_Duration_s: 28\nPL2_TDP_W: {min(pl2_w, 35)}\nPL2_Duration_S: 0.002\n"
+        )
+        subprocess.run(["sudo", "-n", "tee", "/etc/throttled.conf"], input=cfg.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["sudo", "-n", "systemctl", "restart", "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def set_gpu_performance(locked_mhz: int) -> None:
     hw = detect_hardware()

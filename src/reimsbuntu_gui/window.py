@@ -575,8 +575,9 @@ class OverviewWindow(Adw.ApplicationWindow):
             cur = f"{pl1}/{pl2}"
         except Exception:
             try:
-                p0 = int(open("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw").read().strip()) // 1_000_000
-                p1_f = "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
+                rapl_dir = "/sys/class/powercap/intel-rapl:0" if os.path.exists("/sys/class/powercap/intel-rapl:0") else "/sys/class/powercap/amd-rapl:0"
+                p0 = int(open(f"{rapl_dir}/constraint_0_power_limit_uw").read().strip()) // 1_000_000
+                p1_f = f"{rapl_dir}/constraint_1_power_limit_uw"
                 p1 = int(open(p1_f).read().strip()) // 1_000_000 if os.path.exists(p1_f) else p0
                 cur = f"{p0}/{p1}"
             except Exception:
