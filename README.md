@@ -1,63 +1,63 @@
 # Reimsbuntu 1.0 (x86_64)
 
-Минималистичная, сверхбыстрая операционная система на базе Linux (X11 / Openbox + GTK4 / Libadwaita) с нулевой фоновой нагрузкой, аппаратным контролем охлаждения и лимитов мощности (`TDP`), угловым оверлеем `HUD`, автоматическим подбором драйверов и встроенной поддержкой виртуализации **Reims (macOS KVM/VFIO)**.
+A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Libadwaita) with zero background overhead, hardware cooling and power limit (`TDP`) control, a corner `HUD` overlay, automatic driver detection, and built-in **Reims (macOS KVM/VFIO)** virtualization support.
 
 ---
 
-## Авторство и используемые проекты (Credits & Acknowledgments)
+## Credits & Acknowledgments
 
-* **Оболочка Reimsbuntu Shell:** создана на основе открытого проекта **[GigaControl (`gigactl`)](https://https://github.com/smairio/gigactl)** и расширена универсальными модулями управления ядром (`RAPL/TDP`, `brightnessctl`, `Redshift`, диспетчер устройств, угловой X11 оверлей `CPU/GPU HUD`).
-* **Запуск и виртуализация (`reims-ctl`, `reimsvgpu`):** логика запуска виртуальной машины, управления памятью/ядрами и проброса видеокарты (`VFIO GPU Passthrough`) взята и адаптирована из открытого репозитория **Reims (https://github.com/steelbrain/reims-vgpu)**.
+* **Reimsbuntu Shell:** Built upon the open-source **[GigaControl (`gigactl`)](https://github.com/smairio/gigactl)** project and extended with universal kernel control modules (`RAPL/TDP`, `brightnessctl`, `Redshift`, Device Manager, and the X11 corner `CPU/GPU HUD` overlay).
+* **Virtualization & Launch (`reims-ctl`, `reimsvgpu`):** Virtual machine launch logic, memory/CPU core allocation, and GPU passthrough (`VFIO GPU Passthrough`) mechanisms are adapted from the open-source **[Reims (`reims-vgpu`)](https://github.com/steelbrain/reims-vgpu)** repository.
 
 ---
 
-## Системные требования (System Requirements)
+## System Requirements
 
-### 1. Операционная система Reimsbuntu 1.0 (x86_64)
+### 1. Reimsbuntu 1.0 Operating System (x86_64)
 
-| Параметр | Минимальные требования | Рекомендуемые требования |
+| Component | Minimum Requirements | Recommended Requirements |
 | :--- | :--- | :--- |
-| **Процессор (CPU)** | Любой 64-битный **x86_64** (`amd64` — Intel / AMD) | 4-ядерный **Intel Core i5/i7** (8-го пок.+) или **AMD Ryzen 5/7** |
-| **Оперативная память (RAM)** | **2 ГБ** (со сжатием `ZRAM zstd 100%`) | **8 ГБ** и более |
-| **Накопитель (SSD / HDD)** | **12 ГБ** свободного места | **25+ ГБ** на **NVMe SSD** |
-| **Видеокарта (GPU)** | Любая с поддержкой **OpenGL 2.1+** (Intel / AMD / NVIDIA) | Дискретная **NVIDIA GTX/RTX** или **AMD Radeon** (Vulkan) |
-| **Загрузка (Boot)** | **UEFI** (x86_64) или **Legacy BIOS** (CSM) | **UEFI** + USB-флешка от **4 ГБ** |
+| **Processor (CPU)** | Any 64-bit **x86_64** (`amd64` — Intel / AMD) | Quad-core **Intel Core i5/i7** (8th Gen+) or **AMD Ryzen 5/7** |
+| **Memory (RAM)** | **2 GB** (with `ZRAM zstd 100%` compression) | **8 GB** or more |
+| **Storage (SSD / HDD)** | **12 GB** free disk space | **25+ GB** on an **NVMe SSD** |
+| **Graphics (GPU)** | Any GPU supporting **OpenGL 2.1+** (Intel / AMD / NVIDIA) | Discrete **NVIDIA GTX/RTX** or **AMD Radeon** (Vulkan) |
+| **Boot Mode** | **UEFI** (x86_64) or **Legacy BIOS** (CSM) | **UEFI** + USB flash drive (**4 GB+**) |
 
-### 2. Виртуальная машина Reims (macOS Tahoe в QEMU/KVM)
+### 2. Reims Virtual Machine (macOS Tahoe on QEMU/KVM)
 
-| Параметр | Минимальные требования | Рекомендуемые требования (с пробросом GPU) |
+| Component | Minimum Requirements | Recommended Requirements (with GPU Passthrough) |
 | :--- | :--- | :--- |
-| **Процессор (CPU)** | 4-ядерный Intel Core i5/i7 (Haswell+) или AMD Ryzen 5/7 с **VT-x / AMD-V** | 6–8 ядерный Intel Core / AMD Ryzen с поддержкой **IOMMU (`VT-d` / `AMD-Vi`)** |
-| **Оперативная память (RAM)** | **8 ГБ** (4 ГБ для ВМ + 4 ГБ для хоста) | **16 ГБ** и более (8–12 ГБ для ВМ) |
-| **Накопитель (SSD)** | **65 ГБ** свободного места на **SSD** | **100+ ГБ** на быстром **NVMe SSD** |
-| **Видеокарта (GPU)** | Любая совместимая видеокарта хоста (стандартный дисплей QEMU) | Дискретная **AMD Radeon RX** (для VFIO Passthrough) + встроенная графика для хоста |
+| **Processor (CPU)** | Quad-core Intel Core i5/i7 (Haswell+) or AMD Ryzen 5/7 with **VT-x / AMD-V** | 6–8 core Intel Core / AMD Ryzen with **IOMMU (`VT-d` / `AMD-Vi`)** support |
+| **Memory (RAM)** | **8 GB** (4 GB for VM + 4 GB for host) | **16 GB** or more (8–12 GB for VM) |
+| **Storage (SSD)** | **65 GB** free space on an **SSD** | **100+ GB** on a fast **NVMe SSD** |
+| **Graphics (GPU)** | Any compatible host GPU (standard QEMU display) | Discrete **AMD Radeon RX** (for VFIO Passthrough) + integrated GPU for host |
 
 ---
 
-## Запись ISO-образа на USB-флешку
+## Writing the ISO Image to a USB Drive
 
-> **ВАЖНО для пользователей Windows (Rufus):**
-> Образ `Reimsbuntu-1.0-x86_64.iso` является гибридным (`isohybrid`). При записи через **Rufus** обязательно выберите **«Записать в DD-образ» (`DD Image mode`)** во всплывающем окне после нажатия *Старт*. В стандартном режиме *ISO-образ* запись загрузочных разделов будет некорректной.
+> **IMPORTANT for Windows Users (Rufus):**
+> The `Reimsbuntu-1.0-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
 
 * **Linux (`dd`):**
   ```bash
   sudo dd if=Reimsbuntu-1.0-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
   ```
-* **Windows / macOS:** **Rufus (строго DD-режим)** или **BalenaEtcher**.
+* **Windows / macOS:** **Rufus (strictly DD Image mode)** or **BalenaEtcher**.
 
 ---
 
-## Структура репозитория
+## Repository Structure
 
-* `src/reimsbuntu_gui/` — исходный код оболочки Reimsbuntu Shell (GTK4 / Libadwaita).
-* `src/bin/` — системные утилиты (`reimsbuntu-session`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `reimsbuntu-driver-prober`, `clean-system`).
-* `installer/` — графический установщик `Reimsbuntu-Installer.py`.
-* `builder/` — скрипты сборки rootfs и упаковки гибридного ISO (`01-build-rootfs.sh`, `02-inject-reimshub.sh`, `03-pack-iso.sh`).
+* `src/reimsbuntu_gui/` — Source code for the Reimsbuntu Shell (GTK4 / Libadwaita).
+* `src/bin/` — System utilities (`reimsbuntu-session`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `reimsbuntu-driver-prober`, `clean-system`).
+* `installer/` — Graphical OS installer (`Reimsbuntu-Installer.py`).
+* `builder/` — Scripts for building the rootfs and packing the hybrid ISO (`01-build-rootfs.sh`, `02-inject-reimshub.sh`, `03-pack-iso.sh`).
 
 ---
 
-## Правовая информация (Legal Disclaimer)
+## Legal Disclaimer
 
-* **Операционная система macOS:** дистрибутив **Reimsbuntu** не включает в себя и не распространяет проприетарные образы, загрузчики или файлы операционной системы Apple macOS. Модуль виртуализации **Reims** предоставляет исключительно интерфейс управления QEMU/KVM/VFIO.
-* **Товарные знаки:** *Apple*, *macOS* и *Tahoe* являются зарегистрированными товарными знаками Apple Inc. Проект **Reimsbuntu** является независимой разработкой с открытым исходным кодом и не аффилирован с Apple Inc.
-* **Отказ от ответственности (Disclaimer / Use at Your Own Risk):** программное обеспечение и образ операционной системы **Reimsbuntu** предоставляются **«КАК ЕСТЬ» («AS IS»)** без каких-либо явных или подразумеваемых гарантий. Вы используете систему, установщик, инструменты разметки дисков, а также функции управления напряжением/лимитами мощности (`TDP/RAPL`), регистрами `MSR/EC` и кривыми вентиляторов **исключительно на свой страх и риск**. Автор и участники проекта не несут ответственности за возможную потерю данных, повреждение разделов диска или выход оборудования из строя.
+* **macOS Operating System:** The **Reimsbuntu** distribution does not include or distribute proprietary Apple macOS operating system images, bootloaders, or files. The **Reims** virtualization module solely provides a management interface for QEMU/KVM/VFIO.
+* **Trademarks:** *Apple*, *macOS*, and *Tahoe* are registered trademarks of Apple Inc. **Reimsbuntu** is an independent open-source project and is not affiliated with Apple Inc.
+* **Disclaimer (Use at Your Own Risk):** The **Reimsbuntu** software and operating system image are provided **"AS IS"**, without warranty of any kind, express or implied. You use the system, installer, disk partitioning tools, as well as power limit (`TDP/RAPL`), `MSR/EC` register, and fan curve controls **entirely at your own risk**. The author and contributors shall not be held liable for any data loss, partition corruption, or hardware damage.
