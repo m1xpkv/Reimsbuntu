@@ -3017,6 +3017,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
     def _refresh_br_tray(self) -> bool:
         try:
+            df_active = subprocess.call(["pgrep", "-f", "[d]eskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
             import datetime as _dt, time as _tm
             _tm.tzset()
             ru = get_lang() == "ru"
