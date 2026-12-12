@@ -133,8 +133,8 @@ def verify_and_fix_suspend():
                 os.makedirs("/etc/tmpfiles.d", exist_ok=True)
                 open("/etc/tmpfiles.d/reimsbuntu-sleep.conf", "w").write("w /sys/power/mem_sleep - - - - deep\n")
                 log("[SLEEP-PROBE] ✔ Активирован сон S3 (deep).")
-        except Exception:
-            pass
+        except Exception as e:
+            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
     if verify_nvidia_working():
         for svc in ("nvidia-suspend.service", "nvidia-hibernate.service", "nvidia-resume.service"):
             subprocess.call(["systemctl", "enable", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -168,7 +168,7 @@ def probe_nvidia_driver(q: dict):
     subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV)
     if tried:
         subprocess.call(["apt-get", "purge", "-y", tried[-1]], env=APT_ENV)
-    cands = [p for p in ("nvidia-driver-570", "nvidia-driver-550", "nvidia-driver-535") if p not in tried]
+    cands = [p for p in ("nvidia-driver-580", "nvidia-driver-570", "nvidia-driver-535") if p not in tried]
     if not cands:
         return
     next_pkg = cands[0]
@@ -207,9 +207,14 @@ def force_update_all_services():
     log("[UPDATE-ALL] ✔ Все службы и драйверы успешно обновлены!")
     set_ui_status("ok", "✔ Все службы и драйверы успешно обновлены")
 
-def main():
+def main(force_probe: bool = False):
     if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
         return
+    if force_probe:
+        try: os.remove(FIRST_DONE)
+        except Exception: pass
+        try: os.remove(QUEUE_FILE)
+        except Exception: pass
     if os.path.exists(FIRST_DONE) and not os.path.exists(QUEUE_FILE):
         return
     set_ui_status("probing", "Первичная настройка драйверов и служб...")
@@ -224,8 +229,8 @@ def main():
             if open(f"{dev}/vendor").read().strip() == "0x10de" and open(f"{dev}/class").read().strip().startswith("0x03"):
                 has_nv_gpu = True
                 break
-        except Exception:
-            pass
+        except Exception as e:
+            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
     if has_nv_gpu and not verify_nvidia_working() and not os.path.exists(QUEUE_FILE):
         os.makedirs(os.path.dirname(QUEUE_FILE), exist_ok=True)
         open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps({"need_nvidia_probe": 1, "attempts": 0, "max_attempts": 3, "tried_pkgs": []}, indent=2))
@@ -234,8 +239,8 @@ def main():
             probe_nvidia_driver(json.load(open(QUEUE_FILE, encoding="utf-8")))
         except SystemExit:
             raise
-        except Exception:
-            pass
+        except Exception as e:
+            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
     os.makedirs(os.path.dirname(FIRST_DONE), exist_ok=True)
     open(FIRST_DONE, "w").write("1")
     log("[FIRST-BOOT] ✔ Первичная настройка драйверов завершена.")
@@ -250,4 +255,4 @@ if __name__ == "__main__":
     elif "--rollback" in sys.argv:
         rollback_from_backup()
     else:
-        main()
+        main(force_probe="--probe-now" in sys.argv)

@@ -126,7 +126,7 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
                 if os.path.exists("/usr/local/bin/reimsbuntu-driver-prober"):
                     self._append_log(T("▶ Запуск системного установщика драйверов reimsbuntu-driver-prober...", "▶ Running system driver prober (reimsbuntu-driver-prober)..."))
                     proc = subprocess.Popen(
-                        ["sudo", "-n", "python3", "-u", "/usr/local/bin/reimsbuntu-driver-prober"],
+                        ["sudo", "-n", "python3", "-u", "/usr/local/bin/reimsbuntu-driver-prober", "--probe-now"],
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
                     )
                     if proc.stdout:
