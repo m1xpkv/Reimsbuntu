@@ -1429,10 +1429,16 @@ class OverviewWindow(Adw.ApplicationWindow):
         if hasattr(builtins, "_apply_apple_theme"): builtins._apply_apple_theme(alpha=opacity)
 
     def _build_ota_btn(self) -> Gtk.Button:
-        self._btn_ota = Gtk.Button(label="🔄", tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
+        _ota_css = Gtk.CssProvider()
+        _ota_css.load_from_data(b"button.ota-alert { background: #f59e0b; background-image: none; color: #111827; font-weight: 800; border-radius: 8px; } button.ota-alert:hover { background: #fbbf24; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _ota_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
+        self._btn_ota = Gtk.Button(label="↻", tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
         self._btn_ota.add_css_class("flat")
+        self._btn_ota.get_style_context().add_provider(_ota_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
         def _on_ota_click(_b):
-            self._btn_ota.remove_css_class("warning")
+            self._btn_ota.remove_css_class("ota-alert")
+            self._btn_ota.remove_css_class("suggested-action")
+            self._btn_ota.add_css_class("flat")
             self._btn_ota.set_tooltip_text(tr("Проверить обновления системы (OTA GitHub)"))
             subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"])
         self._btn_ota.connect("clicked", _on_ota_click)
@@ -1445,38 +1451,40 @@ class OverviewWindow(Adw.ApplicationWindow):
         return False
 
     def _bg_check_ota_periodic(self) -> bool:
-        def _worker():
-            try:
-                import urllib.request, json
-                host = ".".join(["api", "github", "com"])
-                req = urllib.request.Request(
-                    f"https://{host}/repos/m1xpkv/Reimsbuntu/commits/main",
-                    headers={"User-Agent": "Reimsbuntu-Shell-OTA"}
-                )
-                with urllib.request.urlopen(req, timeout=8) as r:
-                    sha = json.loads(r.read().decode()).get("sha", "")[:7]
-                if not sha:
-                    return
-                sha_file = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
-                if not os.path.exists(sha_file):
-                    os.makedirs(os.path.dirname(sha_file), exist_ok=True)
-                    open(sha_file, "w").write(sha)
-                    return
-                cur_sha = open(sha_file).read().strip()
-                if cur_sha and sha != cur_sha:
-                    def _highlight():
-                        if hasattr(self, "_btn_ota"):
-                            self._btn_ota.add_css_class("warning")
-                            self._btn_ota.set_tooltip_text(
-                                "Доступно обновление Reimsbuntu! Нажмите для установки"
-                                if get_lang() == "ru"
-                                else "Reimsbuntu update available! Click to install"
-                            )
-                        return False
-                    GLib.idle_add(_highlight)
-            except Exception:
-                pass
-        threading.Thread(target=_worker, daemon=True).start()
+        try:
+            from gi.repository import Gio
+            import json
+            host = ".".join(["api", "github", "com"])
+            url = f"https://{host}/repos/m1xpkv/Reimsbuntu/commits/main"
+            gf = Gio.File.new_for_uri(url)
+            def _on_loaded(src_obj, res):
+                try:
+                    ok, raw, _etag = src_obj.load_contents_finish(res)
+                    if not ok:
+                        return
+                    sha = json.loads(raw.decode("utf-8")).get("sha", "")[:7]
+                    if not sha:
+                        return
+                    sha_file = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
+                    if not os.path.exists(sha_file):
+                        os.makedirs(os.path.dirname(sha_file), exist_ok=True)
+                        open(sha_file, "w").write(sha)
+                        return
+                    cur_sha = open(sha_file).read().strip()
+                    if cur_sha and sha != cur_sha and hasattr(self, "_btn_ota"):
+                        self._btn_ota.remove_css_class("flat")
+                        self._btn_ota.add_css_class("suggested-action")
+                        self._btn_ota.add_css_class("ota-alert")
+                        self._btn_ota.set_tooltip_text(
+                            "Доступно обновление Reimsbuntu! Нажмите для установки"
+                            if get_lang() == "ru"
+                            else "Reimsbuntu update available! Click to install"
+                        )
+                except Exception:
+                    pass
+            gf.load_contents_async(None, _on_loaded)
+        except Exception:
+            pass
         return True
 
     def _build_hud_btn(self) -> Gtk.ToggleButton:
