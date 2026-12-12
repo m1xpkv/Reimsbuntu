@@ -1924,7 +1924,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_df_left = Gtk.Button(label="⇄ Deskflow", tooltip_text=tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"))
         if subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             self._btn_df_left.add_css_class("suggested-action")
-        self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if pgrep -x deskflow >/dev/null 2>&1; then setsid deskflow >/dev/null 2>&1 & else setsid deskflow --minimized >/dev/null 2>&1 & sleep 0.3; setsid deskflow >/dev/null 2>&1 & fi"]))
+        self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-deskflow-mgr"]))
         left.append(self._btn_df_left)
 
         btn_restart_shell = Gtk.Button(

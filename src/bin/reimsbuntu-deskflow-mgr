@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+import os, re, json, shutil, subprocess, threading, locale, urllib.request
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+
+def is_ru():
+    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+
+def get_local_ver():
+    bin_p = shutil.which("deskflow")
+    if not bin_p:
+        return None
+    try:
+        out = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "deskflow"], stderr=subprocess.DEVNULL).decode().strip()
+        if out:
+            return out.lstrip("v").split("-")[0].split("+")[0]
+    except Exception:
+        pass
+    try:
+        out = subprocess.check_output([bin_p, "--version"], stderr=subprocess.STDOUT, timeout=3).decode().strip()
+        m = re.search(r"(\d+\.\d+\.\d+)", out)
+        return m.group(1) if m else "installed"
+    except Exception:
+        return "installed"
+
+class DeskflowMgrWin(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.en = not is_ru()
+        self.set_title("Deskflow Manager" if self.en else "Управление Deskflow")
+        self.set_default_size(580, 440)
+        self._busy = False
+        self._deb_url = ""
+        self._remote_ver = ""
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.set_content(box)
+        box.append(Adw.HeaderBar())
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_top(18); content.set_margin_bottom(18)
+        content.set_margin_start(20); content.set_margin_end(20)
+        box.append(content)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.add_css_class("card")
+        c_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        c_in.set_margin_top(14); c_in.set_margin_bottom(14); c_in.set_margin_start(16); c_in.set_margin_end(16)
+        card.append(c_in)
+
+        title = Gtk.Label(label="Deskflow (Mouse, Keyboard & Clipboard Sharing)", xalign=0.0)
+        title.add_css_class("title-3")
+        c_in.append(title)
+
+        self._ver_lbl = Gtk.Label(label="", xalign=0.0, wrap=True)
+        self._ver_lbl.add_css_class("dim-label")
+        c_in.append(self._ver_lbl)
+        content.append(card)
+
+        self._status_lbl = Gtk.Label(label="", xalign=0.0, wrap=True)
+        content.append(self._status_lbl)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._btn_primary = Gtk.Button(label="⬇ Install / Update" if self.en else "⬇ Установить / Обновить")
+        self._btn_primary.add_css_class("suggested-action")
+        self._btn_primary.add_css_class("pill")
+        self._btn_primary.connect("clicked", self._on_primary_clicked)
+        btn_row.append(self._btn_primary)
+
+        self._btn_launch = Gtk.Button(label="🚀 Open Deskflow" if self.en else "🚀 Открыть Deskflow")
+        self._btn_launch.add_css_class("pill")
+        self._btn_launch.connect("clicked", self._on_launch_clicked)
+        btn_row.append(self._btn_launch)
+
+        self._spinner = Gtk.Spinner()
+        btn_row.append(self._spinner)
+        content.append(btn_row)
+
+        sw = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        sw.add_css_class("card")
+        self._buf = Gtk.TextBuffer()
+        tv = Gtk.TextView(buffer=self._buf, editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.set_top_margin(10); tv.set_bottom_margin(10); tv.set_left_margin(12); tv.set_right_margin(12)
+        sw.set_child(tv)
+        self._tv = tv
+        content.append(sw)
+
+        self.refresh_check()
+
+    def _log(self, text: str):
+        end = self._buf.get_end_iter()
+        self._buf.insert(end, text)
+        mark = self._buf.create_mark(None, self._buf.get_end_iter(), False)
+        self._tv.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+
+    def refresh_check(self):
+        if self._busy:
+            return
+        self._busy = True
+        self._spinner.start()
+        self._btn_primary.set_sensitive(False)
+        local_v = get_local_ver()
+        self._btn_launch.set_visible(bool(local_v))
+        if local_v:
+            self._ver_lbl.set_text(f"Installed version: v{local_v}" if self.en else f"Установленная версия: v{local_v}")
+        else:
+            self._ver_lbl.set_text("Status: Not installed" if self.en else "Статус: Deskflow не установлен")
+        self._status_lbl.set_text("Checking GitHub releases..." if self.en else "Проверка актуальной версии на GitHub...")
+
+        def worker():
+            r_ver, deb_u, err = "", "", ""
+            try:
+                api_url = "https://api" + chr(46) + "github" + chr(46) + "com/repos/deskflow/deskflow/releases/latest"
+                req = urllib.request.Request(api_url, headers={"User-Agent": "Reimsbuntu"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    data = json.loads(r.read().decode())
+                    r_ver = data.get("tag_name", "").lstrip("v")
+                    assets = data.get("assets", [])
+                    for kw in ("ubuntu", "debian", "linux"):
+                        for a in assets:
+                            nm = a.get("name", "").lower()
+                            if nm.endswith(".deb") and ("amd64" in nm or "x86_64" in nm) and kw in nm:
+                                deb_u = a.get("browser_download_url", "")
+                                break
+                        if deb_u:
+                            break
+                    if not deb_u:
+                        for a in assets:
+                            nm = a.get("name", "").lower()
+                            if nm.endswith(".deb") and ("amd64" in nm or "x86_64" in nm):
+                                deb_u = a.get("browser_download_url", "")
+                                break
+            except Exception as ex:
+                err = str(ex)
+            GLib.idle_add(self._on_check_done, local_v, r_ver, deb_u, err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_check_done(self, local_v, r_ver, deb_u, err):
+        self._busy = False
+        self._spinner.stop()
+        self._remote_ver = r_ver
+        self._deb_url = deb_u
+        self._btn_launch.set_visible(bool(local_v))
+
+        if not local_v:
+            self._btn_primary.set_visible(True)
+            self._btn_primary.set_sensitive(bool(deb_u))
+            self._btn_primary.set_label(f"⬇ Install Deskflow v{r_ver}" if self.en else f"⬇ Установить Deskflow v{r_ver}")
+            if err and not r_ver:
+                self._status_lbl.set_text(f"⚠ Ошибка сети: {err}" if not self.en else f"⚠ Network error: {err}")
+            else:
+                self._status_lbl.set_markup(
+                    f"<span foreground='#ff9f0a'><b>📦 Пакет не установлен. Доступна версия v{r_ver} — хотите установить?</b></span>"
+                    if not self.en else
+                    f"<span foreground='#ff9f0a'><b>📦 Not installed. Version v{r_ver} is available — install now?</b></span>"
+                )
+        else:
+            has_upd = bool(r_ver and local_v != "installed" and r_ver != local_v)
+            if has_upd and deb_u:
+                self._btn_primary.set_visible(True)
+                self._btn_primary.set_sensitive(True)
+                self._btn_primary.set_label(f"⬆ Update to v{r_ver}" if self.en else f"⬆ Обновить до v{r_ver}")
+                self._status_lbl.set_markup(
+                    f"<span foreground='#ff9f0a'><b>⬆ Доступно обновление до v{r_ver} (текущая: v{local_v}). Обновить или открыть текущий?</b></span>"
+                    if not self.en else
+                    f"<span foreground='#ff9f0a'><b>⬆ Update available: v{r_ver} (current: v{local_v}). Update or open current?</b></span>"
+                )
+            else:
+                self._btn_primary.set_visible(False)
+                self._status_lbl.set_markup(
+                    "<span foreground='#30d158'><b>✔ У вас установлена последняя версия Deskflow. Обновления не требуются.</b></span>"
+                    if not self.en else
+                    "<span foreground='#30d158'><b>✔ You have the latest version of Deskflow. No updates needed.</b></span>"
+                )
+
+    def _on_primary_clicked(self, _btn):
+        if self._busy or not self._deb_url:
+            return
+        self._busy = True
+        self._spinner.start()
+        self._btn_primary.set_sensitive(False)
+        self._btn_launch.set_sensitive(False)
+        self._buf.set_text("")
+        url = self._deb_url
+
+        def worker():
+            deb_path = "/tmp/deskflow_latest_amd64.deb"
+            try:
+                GLib.idle_add(self._log, f"Downloading {url} ...\n")
+                urllib.request.urlretrieve(url, deb_path)
+                GLib.idle_add(self._log, "Installing package via apt-get...\n")
+                p = subprocess.Popen(
+                    ["sudo", "apt-get", "install", "-y", deb_path],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                )
+                for line in iter(p.stdout.readline, ""):
+                    GLib.idle_add(self._log, line)
+                p.wait()
+                if os.path.exists(deb_path):
+                    os.remove(deb_path)
+                GLib.idle_add(self._log, f"\n--- Finished (exit code {p.returncode}) ---\n")
+            except Exception as ex:
+                GLib.idle_add(self._log, f"\nError: {ex}\n")
+            finally:
+                GLib.idle_add(self._on_install_done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_install_done(self):
+        self._busy = False
+        self._spinner.stop()
+        self._btn_launch.set_sensitive(True)
+        self.refresh_check()
+
+    def _on_launch_clicked(self, _btn):
+        subprocess.Popen(["bash", "-c", "setsid deskflow >/dev/null 2>&1 &"])
+        self.close()
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reimsbuntu.DeskflowMgr")
+        self._win = None
+        self._last_dark = None
+        self._css = None
+
+    def _sync_theme(self):
+        dark = True
+        try:
+            ui_p = os.path.expanduser("~/.config/reimsbuntu/ui.json")
+            if os.path.exists(ui_p):
+                dark = bool(json.loads(open(ui_p, encoding="utf-8").read()).get("dark", True))
+        except Exception:
+            pass
+        if dark != self._last_dark:
+            self._last_dark = dark
+            sm = Adw.StyleManager.get_default()
+            sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+            if self._css is not None:
+                if dark:
+                    self._css.load_from_data(b"window, .background { background-color: #101216; color: #f2f4f8; } .card { background-color: #181b21; border: 1px solid #262b35; }")
+                else:
+                    self._css.load_from_data(b"window, .background { background-color: #f6f8fa; color: #111827; } .card { background-color: #ffffff; border: 1px solid #d1d5db; }")
+        return True
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        self._css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._sync_theme()
+        GLib.timeout_add(500, self._sync_theme)
+
+    def do_activate(self):
+        if self._win is None:
+            self._win = DeskflowMgrWin(self)
+        else:
+            self._win.refresh_check()
+        self._win.present()
+        subprocess.Popen(["bash", "-c", "sleep 0.15 && wmctrl -r 'Deskflow' -b add,above 2>/dev/null; wmctrl -a 'Deskflow' 2>/dev/null"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+if __name__ == "__main__":
+    App().run([])

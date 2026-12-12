@@ -328,3 +328,7 @@ XORG_UNGRAB
 # Вшиваем графическую утилиту обновления reims-ctl и vGPU
 cp -f "$SRC_DIR/bin/reimsbuntu-reims-updater" "$ROOTFS/usr/local/bin/reimsbuntu-reims-updater"
 chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-reims-updater"
+
+# Вшиваем менеджер установки и обновления Deskflow
+cp -f "$SRC_DIR/bin/reimsbuntu-deskflow-mgr" "$ROOTFS/usr/local/bin/reimsbuntu-deskflow-mgr"
+chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-deskflow-mgr"
