@@ -128,18 +128,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
             tooltip_text=T("Восстановить предыдущую рабочую версию из бекапа", "Restore previous working snapshot from backup")
         )
         self.btn_rollback.set_sensitive(os.path.isdir("/var/backups/reimsbuntu-ota/latest/reimsbuntu_gui"))
-        def _on_rb_ui(_b):
-            sha = ""
-            try:
-                sha = open("/var/backups/reimsbuntu-ota/latest/last_ota_sha").read().strip()
-            except Exception:
-                pass
-            ver = self._get_local_ver()
-            tag = f"v{ver} ({sha})" if sha else f"v{ver}"
-            self.lbl_sub.set_label(T(f"⏪ Вы откатились на {tag}", f"⏪ Rolled back to {tag}"))
-            self._log(T(f"⏪ Вы откатились на {tag}. Перезапуск оболочки...", f"⏪ Rolled back to {tag}. Restarting shell..."))
-            subprocess.Popen(["bash", "-c", "sleep 0.4; sudo -n /usr/local/bin/reimsbuntu-ota-backup restore || pkexec /usr/local/bin/reimsbuntu-ota-backup restore"])
-        self.btn_rollback.connect("clicked", _on_rb_ui)
+        self.btn_rollback.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "sudo -n /usr/local/bin/reimsbuntu-ota-backup restore || pkexec /usr/local/bin/reimsbuntu-ota-backup restore"]))
         act_box.append(self.btn_rollback)
 
         self.btn_right = Gtk.Button(label=T("Установить обновление", "Install Update"), hexpand=True)

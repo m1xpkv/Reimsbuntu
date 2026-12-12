@@ -358,3 +358,15 @@ cp -f "$SRC_DIR/bin/reimsbuntu-failsafe-dock" "$ROOTFS/usr/local/bin/reimsbuntu-
 chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-ota-backup" "$ROOTFS/usr/local/bin/reimsbuntu-failsafe-dock"
 echo '%sudo ALL=(ALL) NOPASSWD: /usr/local/bin/reimsbuntu-ota-backup' > "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"
 chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"
+
+# SECURITY_CLEAN_ISO: защита системного кода (root:root) и удаление любых приватных следов среды сборки
+chown -R root:root "$ROOTFS/usr/lib/reimsbuntu" "$ROOTFS/usr/local/bin"
+find "$ROOTFS/usr/lib/reimsbuntu" -type d -exec chmod 755 {} +
+find "$ROOTFS/usr/lib/reimsbuntu" -type f -exec chmod 644 {} +
+chmod 755 "$ROOTFS/usr/local/bin/"reimsbuntu-* "$ROOTFS/usr/local/bin/rb-save" "$ROOTFS/usr/local/bin/rb-back" 2>/dev/null || true
+
+rm -rf "$ROOTFS/home/m1xpkv" "$ROOTFS/root/.config/gh" "$ROOTFS/root/.ssh" "$ROOTFS/root/.bash_history" "$ROOTFS/var/backups/reimsbuntu-ota"
+mkdir -p "$ROOTFS/etc/skel/.config/openbox"
+cat << 'OB_AUTO' > "$ROOTFS/etc/skel/.config/openbox/autostart"
+setsid /usr/local/bin/reimsbuntu-failsafe-dock >/dev/null 2>&1 &
+OB_AUTO

@@ -727,31 +727,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         vm_row.append(self._dd_vm)
         side.append(vm_row)
 
-        def _add_hw_rec(t_en: str, t_ru: str):
-            rl = Gtk.Label(label=(t_en if en else t_ru), xalign=0.0, wrap=True)
-            rl.add_css_class("dim-label")
-            rl.add_css_class("caption")
-            side.append(rl)
-
-        try:
-            _mem_kb = int([l.split()[1] for l in open("/proc/meminfo") if l.startswith("MemTotal:")][0])
-            _tot_gb = max(4, int(round(_mem_kb / 1048576.0)))
-        except Exception:
-            _tot_gb = 16
-        _rec_ram_lo = max(4, _tot_gb // 2)
-        _rec_ram_hi = max(_rec_ram_lo, _tot_gb - 4)
-        _tot_cpu = os.cpu_count() or 8
-        _rec_cpu_lo = max(2, _tot_cpu // 2)
-        _rec_cpu_hi = max(_rec_cpu_lo, (_tot_cpu * 3) // 4)
-        try:
-            _xr = subprocess.check_output(["xrandr"], stderr=subprocess.DEVNULL, timeout=1).decode()
-            _m_res = re.search(r"(\d+x\d+)\s+\d+\.\d+\*", _xr)
-            _cur_res = _m_res.group(1) if _m_res else "1920x1080"
-        except Exception:
-            _cur_res = "1920x1080"
-
-        _add_hw_rec("VM profile (recommended: tahoe)", "Профиль ВМ (рекомендуется: tahoe)")
-
         ram_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         ram_row.append(Gtk.Label(label="Memory:" if en else "Память:", xalign=0.0, hexpand=True))
         self._ram_options = [f"{i}G" for i in range(1, 65)]
@@ -763,7 +738,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_ram.connect("notify::selected", self._on_vm_param_changed)
         ram_row.append(self._dd_ram)
         side.append(ram_row)
-        _add_hw_rec(f"Recommended: {_rec_ram_lo}G–{_rec_ram_hi}G ({_tot_gb} GB host)", f"Рекомендуется: {_rec_ram_lo}G–{_rec_ram_hi}G (всего {_tot_gb} ГБ)")
 
         cpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         cpu_row.append(Gtk.Label(label="CPU cores:" if en else "Ядра CPU:", xalign=0.0, hexpand=True))
@@ -773,7 +747,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_cpu.connect("notify::selected", self._on_vm_param_changed)
         cpu_row.append(self._dd_cpu)
         side.append(cpu_row)
-        _add_hw_rec(f"Recommended: {_rec_cpu_lo}–{_rec_cpu_hi} cores ({_tot_cpu} threads)", f"Рекомендуется: {_rec_cpu_lo}–{_rec_cpu_hi} ядер (всего {_tot_cpu} потоков)")
 
         gpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         gpu_row.append(Gtk.Label(label="GPU:" if en else "Карта:", xalign=0.0, hexpand=True))
@@ -782,8 +755,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_gpu.connect("notify::selected", self._on_vm_param_changed)
         gpu_row.append(self._dd_gpu)
         side.append(gpu_row)
-        _best_gpu = self._gpu_icds[0][0] if self._gpu_icds else "auto"
-        _add_hw_rec(f"Recommended: {_best_gpu}", f"Рекомендуется: {_best_gpu}")
 
         res_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         res_row.append(Gtk.Label(label="Screen:" if en else "Экран:", xalign=0.0, hexpand=True))
@@ -792,7 +763,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_res.connect("notify::selected", self._on_vm_param_changed)
         res_row.append(self._dd_res)
         side.append(res_row)
-        _add_hw_rec(f"Recommended: {_cur_res} (native display)", f"Рекомендуется: {_cur_res} (родное разрешение)")
 
         chk_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._chk_fullscreen = Gtk.CheckButton(label="Full-screen" if en else "Без рамок", active=True)
@@ -823,12 +793,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         drv_hdr.add_css_class("heading")
         side.append(drv_hdr)
 
-        def _add_hint(t_en: str, t_ru: str):
-            hl = Gtk.Label(label=(t_en if en else t_ru), xalign=0.0, wrap=True)
-            hl.add_css_class("dim-label")
-            hl.add_css_class("caption")
-            side.append(hl)
-
         disk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disk_row.append(Gtk.Label(label="Disk:" if en else "Диск:", xalign=0.0, hexpand=True))
         self._disk_options = ["nvme", "virtio", "ahci"]
@@ -836,7 +800,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_disk.connect("notify::selected", self._on_vm_param_changed)
         disk_row.append(self._dd_disk)
         side.append(disk_row)
-        _add_hint("Controller: nvme (compat), virtio (fast), ahci (SATA)", "Контроллер: nvme (совм.), virtio (быстрый), ahci (SATA)")
 
         aud_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         aud_row.append(Gtk.Label(label="Audio drv:" if en else "Аудио drv:", xalign=0.0, hexpand=True))
@@ -845,7 +808,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_aud_drv.connect("notify::selected", self._on_vm_param_changed)
         aud_row.append(self._dd_aud_drv)
         side.append(aud_row)
-        _add_hint("Host audio backend (pipewire recommended)", "Звуковой бэкенд хоста (рекомендуется pipewire)")
 
         disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disp_row.append(Gtk.Label(label="Displays:" if en else "Экраны:", xalign=0.0, hexpand=True))
@@ -854,7 +816,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_displays.connect("notify::selected", self._on_vm_param_changed)
         disp_row.append(self._dd_displays)
         side.append(disp_row)
-        _add_hint("3D-accelerated macOS windows (1 to 4)", "Окна-мониторы macOS с 3D-ускорением (1–4)")
 
         usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
@@ -863,7 +824,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_usb_ref.connect("clicked", lambda _b: self._rebuild_usb_list())
         usb_hdr_row.append(btn_usb_ref)
         side.append(usb_hdr_row)
-        _add_hint("Live passthrough to macOS (mouse & BT protected)", "Прямой проброс в macOS на лету (мышь и BT защищены)")
 
         self._usb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         side.append(self._usb_box)
@@ -2345,13 +2305,6 @@ class OverviewWindow(Adw.ApplicationWindow):
                 cb = Gtk.CheckButton(label=f"{short_name} [{vid_pid}]", active=(vid_pid in attached_ids))
                 cb.connect("toggled", self._on_usb_toggled, vid_pid)
                 self._usb_box.append(cb)
-                sub = Gtk.Label(
-                    label="Pass device directly to macOS (returns to Linux on stop)" if get_lang() == "en" else "Передать устройство в macOS (вернётся в Linux после стопа)",
-                    xalign=0.0, wrap=True
-                )
-                sub.add_css_class("dim-label")
-                sub.add_css_class("caption")
-                self._usb_box.append(sub)
                 found += 1
             if found == 0:
                 lbl = Gtk.Label(label="No extra USB devices" if get_lang() == "en" else "Нет доп. USB-устройств", xalign=0.0)

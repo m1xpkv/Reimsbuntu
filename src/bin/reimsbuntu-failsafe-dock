@@ -16,7 +16,6 @@ class FailsafeDock(Adw.ApplicationWindow):
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_focusable(False)
-        self.set_can_focus(False)
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         box.add_css_class("failsafe-dock")
@@ -40,6 +39,7 @@ class FailsafeDock(Adw.ApplicationWindow):
 
         self.set_content(box)
         GLib.timeout_add(120, self._pin_to_desktop)
+        GLib.timeout_add(2000, self._keep_below)
 
     def _keep_below(self):
         subprocess.Popen(["bash", "-c", "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,below,sticky,skip_taskbar,skip_pager 2>/dev/null || true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -52,6 +52,7 @@ class FailsafeDock(Adw.ApplicationWindow):
             "RES=$(xrandr 2>/dev/null | awk '/\\*/{print $1; exit}'); "
             "W=${RES%x*}; H=${RES#*x}; "
             "[ -n \"$W\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,$(((W-240)/2)),$(((H-40)/2)),-1,-1 2>/dev/null; "
+            "wmctrl -a 'Reimsbuntu' 2>/dev/null || true"
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return False
 

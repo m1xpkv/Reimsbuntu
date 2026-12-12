@@ -3,11 +3,11 @@ set -e
 BK_DIR="/var/backups/reimsbuntu-ota/latest"
 case "$1" in
   save)
+    # Проверяем синтаксис всех файлов проекта перед перезаписью бекапа, чтобы не затереть рабочий снапшот сломанным кодом
     python3 -m py_compile /usr/lib/reimsbuntu/reimsbuntu_gui/*.py /usr/local/bin/reimsbuntu-* 2>/dev/null || exit 0
     mkdir -p "$BK_DIR/reimsbuntu_gui" "$BK_DIR/bin"
     rsync -a --delete --exclude="__pycache__" /usr/lib/reimsbuntu/reimsbuntu_gui/ "$BK_DIR/reimsbuntu_gui/"
     rsync -a --delete /usr/local/bin/reimsbuntu-* "$BK_DIR/bin/" 2>/dev/null || true
-    [ -f /etc/reimsbuntu-release ] && cp -f /etc/reimsbuntu-release "$BK_DIR/reimsbuntu-release"
     for h in /home/*/.config/reimsbuntu/last_ota_sha; do
       [ -f "$h" ] && cp -f "$h" "$BK_DIR/last_ota_sha" && break
     done
@@ -20,24 +20,16 @@ case "$1" in
     systemctl stop reimsbuntu-autobackup.path 2>/dev/null || true
     rsync -a --delete --exclude="__pycache__" "$BK_DIR/reimsbuntu_gui/" /usr/lib/reimsbuntu/reimsbuntu_gui/
     rsync -a "$BK_DIR/bin/" /usr/local/bin/ 2>/dev/null || true
-    [ -f "$BK_DIR/reimsbuntu-release" ] && cp -f "$BK_DIR/reimsbuntu-release" /etc/reimsbuntu-release
     for h in /home/*/.config/reimsbuntu; do
       [ -d "$h" ] && [ -f "$BK_DIR/last_ota_sha" ] && cp -f "$BK_DIR/last_ota_sha" "$h/last_ota_sha"
     done
     rm -rf /usr/lib/reimsbuntu/reimsbuntu_gui/__pycache__
     systemctl start reimsbuntu-autobackup.path 2>/dev/null || true
-
-    VER=$(grep -E "^VERSION=" /etc/reimsbuntu-release 2>/dev/null | cut -d= -f2 | tr -d '"' || echo "1.2.0-stable")
-    SHA=$(cat "$BK_DIR/last_ota_sha" 2>/dev/null || echo "")
-    LABEL="${VER}${SHA:+ ($SHA)}"
-
     pkill -9 -f "/usr/bin/reimsbuntu-gui" 2>/dev/null || true
     sleep 0.3
     for u in $(who | awk '{print $1}' | sort -u); do
       su - "$u" -c "DISPLAY=:0 GTK_A11Y=none setsid /usr/bin/reimsbuntu-gui >/dev/null 2>&1 &" || true
-      su - "$u" -c "DISPLAY=:0 notify-send -i system-software-update 'Reimsbuntu Rollback' '⏪ Вы откатились на v${LABEL}'" 2>/dev/null || true
     done
-    echo "⏪ Вы откатились на v${LABEL}"
     ;;
   *)
     echo "Usage: $0 {save|restore}"
