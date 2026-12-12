@@ -249,7 +249,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         toolbar = Adw.ToolbarView()
         hdr = Adw.HeaderBar()
         tb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        l1 = Gtk.Label(label="Reimsbuntu 1.1-beta OS Installer"); l1.add_css_class("heading")
+        l1 = Gtk.Label(label="Reimsbuntu OS Installer"); l1.add_css_class("heading")
         l2 = Gtk.Label(label="by m1xpkv"); l2.add_css_class("dim-label")
         tb.append(l1); tb.append(l2)
         hdr.set_title_widget(tb)
@@ -981,7 +981,7 @@ class DriverDownloadWindow(Adw.Window):
         self.set_content(tb)
 
         def log(m):
-            GLib.idle_add(self.buf.insert, self.buf.get_end_iter(), m + "\n")
+            if "unable to resolve host" not in str(m): GLib.idle_add(self.buf.insert, self.buf.get_end_iter(), m + "\n")
 
         def worker():
             pkgs_str = " ".join(pkgs) if pkgs else "linux-firmware mesa-vulkan-drivers"
@@ -1041,4 +1041,5 @@ class InstallerApp(Adw.Application):
         ReimsbuntuInstaller(self).present()
 
 if __name__ == "__main__":
+    subprocess.call(["bash", "-c", "H=$(hostname 2>/dev/null || echo reimsbuntu); grep -qw \"$H\" /etc/hosts 2>/dev/null || printf '127.0.1.1\t%s\n' \"$H\" | sudo -n tee -a /etc/hosts >/dev/null 2>&1 || true"])
     InstallerApp().run()
