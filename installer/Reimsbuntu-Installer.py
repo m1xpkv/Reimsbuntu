@@ -727,14 +727,22 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
                 log("[5/6] Configuring user, adaptive CPU/Fan services & GRUB...")
                 subprocess.call(["sudo", "cp", "-L", "/etc/resolv.conf", f"{tgt}/etc/resolv.conf"])
 
-                # Перенос профилей Wi-Fi из Live-сессии установщика в установленную систему (chmod 0600)
+                # Перенос профилей Wi-Fi из /etc/NetworkManager и /run/NetworkManager Live-сессии в установленную систему
                 wifi_sync_cmd = (
                     f'mkdir -p "{tgt}/etc/NetworkManager/system-connections"; '
-                    f'if [ -d /etc/NetworkManager/system-connections ] && [ -n "$(ls -A /etc/NetworkManager/system-connections 2>/dev/null)" ]; then '
-                    f'  cp -f /etc/NetworkManager/system-connections/* "{tgt}/etc/NetworkManager/system-connections/" 2>/dev/null || true; '
-                    f'  chown -R root:root "{tgt}/etc/NetworkManager/system-connections"; '
-                    f'  chmod 0600 "{tgt}/etc/NetworkManager/system-connections"/* 2>/dev/null || true; '
-                    f'fi; '
+                    f'chmod 0755 "{tgt}/etc/NetworkManager/system-connections"; '
+                    f'for nm_dir in /etc/NetworkManager/system-connections /run/NetworkManager/system-connections; do '
+                    f'  if [ -d "$nm_dir" ]; then '
+                    f'    for f in "$nm_dir"/*.nmconnection; do '
+                    f'      [ -f "$f" ] || continue; '
+                    f'      bn=$(basename "$f"); '
+                    f'      cp -f "$f" "{tgt}/etc/NetworkManager/system-connections/$bn"; '
+                    f'      sed -i "/^interface-name=/d" "{tgt}/etc/NetworkManager/system-connections/$bn"; '
+                    f'    done; '
+                    f'  fi; '
+                    f'done; '
+                    f'chown -R root:root "{tgt}/etc/NetworkManager/system-connections"; '
+                    f'chmod 0600 "{tgt}/etc/NetworkManager/system-connections"/*.nmconnection 2>/dev/null || true; '
                     f'if [ -d /var/lib/iwd ] && [ -n "$(ls -A /var/lib/iwd 2>/dev/null)" ]; then '
                     f'  mkdir -p "{tgt}/var/lib/iwd"; '
                     f'  cp -f /var/lib/iwd/* "{tgt}/var/lib/iwd/" 2>/dev/null || true; '
