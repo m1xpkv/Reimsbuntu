@@ -1,0 +1,52 @@
+Window.SetBackgroundTopColor(0.043, 0.051, 0.071);
+Window.SetBackgroundBottomColor(0.043, 0.051, 0.071);
+
+title_img = Image.Text("Reimsbuntu OS", 0.95, 0.96, 0.98, 1.0, "Ubuntu Bold 26");
+sub_img   = Image.Text("Zero-Background Linux  •  by m1xpkv", 0.55, 0.60, 0.68, 1.0, "Ubuntu 11");
+
+title_spr = Sprite(title_img);
+title_spr.SetX(Window.GetWidth() / 2 - title_img.GetWidth() / 2);
+title_spr.SetY(Window.GetHeight() / 2 - 42);
+
+sub_spr = Sprite(sub_img);
+sub_spr.SetX(Window.GetWidth() / 2 - sub_img.GetWidth() / 2);
+sub_spr.SetY(Window.GetHeight() / 2 + 2);
+
+bar_w = 220;
+bar_h = 4;
+bar_bg = Image(bar_w, bar_h);
+for (x = 0; x < bar_w; x++) {
+    for (y = 0; y < bar_h; y++) {
+        bar_bg.SetPixel(x, y, 0.16, 0.19, 0.25, 1.0);
+    }
+}
+bg_spr = Sprite(bar_bg);
+bg_spr.SetX(Window.GetWidth() / 2 - bar_w / 2);
+bg_spr.SetY(Window.GetHeight() / 2 + 34);
+
+dot_w = 64;
+dot_img = Image(dot_w, bar_h);
+for (x = 0; x < dot_w; x++) {
+    for (y = 0; y < bar_h; y++) {
+        dot_img.SetPixel(x, y, 0.23, 0.51, 0.96, 1.0);
+    }
+}
+dot_spr = Sprite(dot_img);
+dot_spr.SetY(Window.GetHeight() / 2 + 34);
+
+tick = 0;
+fun refresh_cb() {
+    tick++;
+    pos = (tick * 4) % (bar_w - dot_w);
+    dot_spr.SetX(Window.GetWidth() / 2 - bar_w / 2 + pos);
+}
+Plymouth.SetRefreshFunction(refresh_cb);
+
+msg_spr = Sprite();
+fun message_cb(text) {
+    m_img = Image.Text(text, 0.65, 0.70, 0.78, 1.0, "Ubuntu 10");
+    msg_spr.SetImage(m_img);
+    msg_spr.SetX(Window.GetWidth() / 2 - m_img.GetWidth() / 2);
+    msg_spr.SetY(Window.GetHeight() / 2 + 54);
+}
+Plymouth.SetMessageFunction(message_cb);

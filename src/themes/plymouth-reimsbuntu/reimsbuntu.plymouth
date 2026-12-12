@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Reimsbuntu OS
+Description=Minimalist dark boot splash for Reimsbuntu OS
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/reimsbuntu
+ScriptFile=/usr/share/plymouth/themes/reimsbuntu/reimsbuntu.script
