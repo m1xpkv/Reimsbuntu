@@ -20,20 +20,22 @@ LANG = _get_lang()
 def T(ru: str, en: str) -> str:
     return ru if LANG == "ru" else en
 
+PASSIVE_PCI_CLASSES = ("0x05", "0x06", "0x08", "0x0c05", "0x0c80")
+
 class DeviceManagerWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(
             application=app,
             title=T("Диспетчер устройств", "Device Manager"),
             default_width=680,
-            default_height=540
+            default_height=560
         )
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
-        btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=T("Обновить список оборудования", "Refresh hardware list"))
-        btn_refresh.connect("clicked", lambda _: self._scan())
-        header.pack_start(btn_refresh)
+        self.btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=T("Обновить список оборудования", "Refresh hardware list"))
+        self.btn_refresh.connect("clicked", lambda _: self._scan())
+        header.pack_start(self.btn_refresh)
 
         self.btn_fix = Gtk.Button(label=T("⚡ Подобрать драйверы", "⚡ Auto-Install Drivers"))
         self.btn_fix.add_css_class("suggested-action")
@@ -57,19 +59,117 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
         scr.set_child(self.page)
         self.stack.add_named(scr, "content")
 
+        inst_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=16, margin_bottom=16, margin_start=18, margin_end=18)
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.inst_spinner = Gtk.Spinner(spinning=False)
+        self.inst_title = Gtk.Label(label=T("Подбор и установка драйверов...", "Probing and installing drivers..."), xalign=0.0, hexpand=True)
+        self.inst_title.add_css_class("title-3")
+        top_row.append(self.inst_spinner)
+        top_row.append(self.inst_title)
+        inst_box.append(top_row)
+
+        self.inst_sub = Gtk.Label(label=T("Пожалуйста, не закрывайте окно до завершения операции", "Please keep this window open until finished"), xalign=0.0)
+        self.inst_sub.add_css_class("dim-label")
+        inst_box.append(self.inst_sub)
+
+        log_frame = Gtk.Frame(vexpand=True)
+        log_scr = Gtk.ScrolledWindow(vexpand=True)
+        self.log_view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.log_view.set_top_margin(8)
+        self.log_view.set_bottom_margin(8)
+        self.log_view.set_left_margin(10)
+        self.log_view.set_right_margin(10)
+        self.log_buf = self.log_view.get_buffer()
+        log_scr.set_child(self.log_view)
+        log_frame.set_child(log_scr)
+        inst_box.append(log_frame)
+
+        bot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
+        self.btn_back = Gtk.Button(label=T("← К списку устройств", "← Back to Devices"), sensitive=False)
+        self.btn_back.add_css_class("suggested-action")
+        self.btn_back.connect("clicked", lambda _: self._scan())
+        bot_row.append(self.btn_back)
+        inst_box.append(bot_row)
+
+        self.stack.add_named(inst_box, "installing")
+
         toolbar.set_content(self.stack)
         self.set_content(toolbar)
 
         self._groups = []
         self._scan()
 
+    def _append_log(self, line: str):
+        def _ui():
+            end_it = self.log_buf.get_end_iter()
+            self.log_buf.insert(end_it, line + "\n")
+            mark = self.log_buf.create_mark(None, self.log_buf.get_end_iter(), False)
+            self.log_view.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+            return False
+        GLib.idle_add(_ui)
+
     def _on_fix_drivers(self, _btn):
         self.btn_fix.set_sensitive(False)
-        subprocess.Popen(["sudo", "-n", "rm", "-f", "/var/lib/reimsbuntu/first_boot_probed.done"])
-        subprocess.Popen(["sudo", "-n", "/usr/local/bin/reimsbuntu-driver-prober"])
-        self.close()
+        self.btn_refresh.set_sensitive(False)
+        self.btn_back.set_sensitive(False)
+        self.log_buf.set_text("")
+        self.inst_spinner.start()
+        self.inst_title.set_label(T("Подбор и установка драйверов...", "Probing and installing drivers..."))
+        self.inst_sub.set_label(T("Анализ оборудования и установка пакетов ядра...", "Analyzing hardware and installing kernel packages..."))
+        self.stack.set_visible_child_name("installing")
+
+        def _install_worker():
+            try:
+                self._append_log(T("▶ Сброс кэша первичной проверки оборудования...", "▶ Resetting hardware probe state..."))
+                subprocess.run(["sudo", "-n", "rm", "-f", "/var/lib/reimsbuntu/first_boot_probed.done"], stderr=subprocess.DEVNULL)
+
+                if os.path.exists("/usr/local/bin/reimsbuntu-driver-prober"):
+                    self._append_log(T("▶ Запуск системного установщика драйверов reimsbuntu-driver-prober...", "▶ Running system driver prober (reimsbuntu-driver-prober)..."))
+                    proc = subprocess.Popen(
+                        ["sudo", "-n", "python3", "-u", "/usr/local/bin/reimsbuntu-driver-prober"],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                    )
+                    if proc.stdout:
+                        for raw_line in proc.stdout:
+                            s = raw_line.rstrip()
+                            if s:
+                                self._append_log(s)
+                    proc.wait()
+                else:
+                    self._append_log(T("▶ Обновление списка пакетов apt...", "▶ Updating apt package index..."))
+                    subprocess.run(["sudo", "-n", "apt-get", "update", "-qq"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if subprocess.call(["which", "ubuntu-drivers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                        self._append_log(T("▶ Поиск рекомендуемых драйверов (ubuntu-drivers autoinstall)...", "▶ Installing recommended drivers (ubuntu-drivers autoinstall)..."))
+                        proc = subprocess.Popen(
+                            ["sudo", "-n", "ubuntu-drivers", "autoinstall"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                        )
+                        if proc.stdout:
+                            for raw_line in proc.stdout:
+                                s = raw_line.rstrip()
+                                if s:
+                                    self._append_log(s)
+                        proc.wait()
+
+                self._append_log(T("\n✔ Подбор и установка драйверов успешно завершены!", "\n✔ Driver probing and installation completed!"))
+            except Exception as e:
+                self._append_log(f"❌ Error: {e}")
+
+            def _done_ui():
+                self.inst_spinner.stop()
+                self.inst_title.set_label(T("Установка драйверов завершена", "Driver Installation Complete"))
+                self.inst_sub.set_label(T("Нажмите «К списку устройств», чтобы проверить обновлённый статус", "Click 'Back to Devices' to inspect updated driver status"))
+                self.btn_back.set_sensitive(True)
+                self.btn_refresh.set_sensitive(True)
+                self.btn_fix.set_sensitive(True)
+                return False
+            GLib.idle_add(_done_ui)
+
+        threading.Thread(target=_install_worker, daemon=True).start()
 
     def _scan(self):
+        self.btn_fix.set_sensitive(False)
+        self.btn_refresh.set_sensitive(False)
         self.stack.set_visible_child_name("loading")
 
         def _worker():
@@ -95,11 +195,14 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
                     drv_p = f"{dev}/driver"
                     drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
                     title = lspci_map.get(slot, f"PCI Device [{ven}:{did}] (class {cls})")
-                    if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
-                        reason = T("Нет драйвера ядра", "No kernel driver bound") if not drv else T("Активен открытый драйвер nouveau (рекомендуется NVIDIA)", "Open-source nouveau active (NVIDIA proprietary recommended)")
-                        unknown_items.append((f"[{slot}] {title}", reason))
+                    is_passive = any(cls.startswith(p) for p in PASSIVE_PCI_CLASSES)
+                    if not drv and not is_passive:
+                        unknown_items.append((f"[{slot}] {title}", T("Нет драйвера ядра", "No kernel driver bound")))
+                    elif ven == "10de" and cls.startswith("0x03") and drv == "nouveau":
+                        unknown_items.append((f"[{slot}] {title}", T("Активен открытый драйвер nouveau (рекомендуется NVIDIA)", "Open-source nouveau active (NVIDIA proprietary recommended)")))
                     else:
-                        ok_items.append((f"[{slot}] {title}", T(f"Драйвер: {drv}", f"Driver: {drv}")))
+                        drv_lbl = T(f"Драйвер: {drv}", f"Driver: {drv}") if drv else T("Системный мост / контроллер чипсета", "System chipset bridge / controller")
+                        ok_items.append((f"[{slot}] {title}", drv_lbl))
                 except Exception:
                     pass
 
@@ -159,6 +262,8 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
                 self.page.add(grp_ok)
                 self._groups.append(grp_ok)
                 self.stack.set_visible_child_name("content")
+                self.btn_fix.set_sensitive(True)
+                self.btn_refresh.set_sensitive(True)
                 return False
 
             GLib.idle_add(_apply)

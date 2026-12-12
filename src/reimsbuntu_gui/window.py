@@ -1449,7 +1449,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                         ven = open(f"{dev}/vendor").read().strip()[2:]
                         drv_p = f"{dev}/driver"
                         drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
-                        if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
+                        if (not drv and not cls.startswith(("0x05", "0x06", "0x08", "0x0c05", "0x0c80"))) or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
                             warn_cnt += 1
                     except Exception:
                         pass
