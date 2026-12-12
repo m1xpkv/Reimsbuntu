@@ -14,7 +14,17 @@ def _ver_tuple(v: str):
         parts.pop()
     return tuple(parts)
 
-def _write_no_update_cfg(ver="1.27.0.0"):
+def _get_exact_pkg_ver():
+    try:
+        v = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "deskflow"], stderr=subprocess.DEVNULL).decode().strip()
+        if v:
+            return v
+    except Exception:
+        pass
+    return "1.27.0.0"
+
+def _write_no_update_cfg(ver=None):
+    ver = ver or _get_exact_pkg_ver()
     for base in ("/etc/xdg/Deskflow", os.path.expanduser("~/.config/Deskflow")):
         try:
             if base.startswith("/etc"):
@@ -23,7 +33,14 @@ def _write_no_update_cfg(ver="1.27.0.0"):
             else:
                 os.makedirs(base, exist_ok=True)
                 cfg_f = os.path.join(base, "Deskflow.conf")
-                if not os.path.exists(cfg_f):
+                if os.path.exists(cfg_f):
+                    raw = open(cfg_f).read()
+                    raw = re.sub(r"^enableUpdateCheck=.*$", "enableUpdateCheck=false", raw, flags=re.M)
+                    raw = re.sub(r"^lastVersion=.*$", f"lastVersion={ver}", raw, flags=re.M)
+                    if "enableUpdateCheck=" not in raw:
+                        raw = f"[General]\nenableUpdateCheck=false\n" + raw
+                    open(cfg_f, "w").write(raw)
+                else:
                     open(cfg_f, "w").write(f"[General]\nenableUpdateCheck=false\n\n[core]\nlastVersion={ver}\n")
         except Exception:
             pass
@@ -230,13 +247,14 @@ class DeskflowMgrWin(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_install_done(self):
-        _write_no_update_cfg(get_local_ver() or '1.27.0.0')
+        _write_no_update_cfg(_get_exact_pkg_ver())
         self._busy = False
         self._spinner.stop()
         self._btn_launch.set_sensitive(True)
         self.refresh_check()
 
     def _on_launch_clicked(self, _btn):
+        _write_no_update_cfg()
         cfg_d = os.path.expanduser("~/.config/Deskflow")
         os.makedirs(cfg_d, exist_ok=True)
         cfg_f = os.path.join(cfg_d, "Deskflow.conf")

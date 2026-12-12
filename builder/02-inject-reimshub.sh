@@ -342,3 +342,8 @@ enableUpdateCheck=false
 [core]
 lastVersion=1.27.0.0
 DF_CFG
+
+# Автоматическая синхронизация версии Deskflow после любого обновления пакета
+cat << 'APT_DF' > "$ROOTFS/etc/apt/apt.conf.d/99-reimsbuntu-deskflow"
+DPkg::Post-Invoke { "VER=$(dpkg-query -W -f='${Version}' deskflow 2>/dev/null); if [ -n \"$VER\" ]; then mkdir -p /etc/xdg/Deskflow; printf '[General]\nenableUpdateCheck=false\n\n[core]\nlastVersion=%s\n' \"$VER\" > /etc/xdg/Deskflow/Deskflow.conf; for u in /home/*; do [ -f \"$u/.config/Deskflow/Deskflow.conf\" ] && sed -i \"s/^lastVersion=.*/lastVersion=$VER/\" \"$u/.config/Deskflow/Deskflow.conf\"; done; fi"; };
+APT_DF
