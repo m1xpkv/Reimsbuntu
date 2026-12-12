@@ -185,6 +185,8 @@ def probe_nvidia_driver(q: dict):
     q["tried_pkgs"], q["attempts"] = tried, attempts + 1
     open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
     if rc == 0:
+        log("[NVIDIA] Обновление initramfs для блокировки nouveau...")
+        subprocess.call(["update-initramfs", "-u"], env=APT_ENV)
         log(f"[NVIDIA] ✔ Пакет {next_pkg} успешно установлен! Перезагрузите ПК для активации драйвера NVIDIA.")
         set_ui_status("ok", f"✔ Установлен {next_pkg} (требуется перезагрузка)")
     else:
