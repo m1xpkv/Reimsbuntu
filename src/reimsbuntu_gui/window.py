@@ -3038,11 +3038,20 @@ class OverviewWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
-            win_sig = tuple((k[0], len(v), v[-1]) for k, v in groups.items())
+            win_sig = (df_active,) + tuple((k[0], len(v), v[-1]) for k, v in groups.items())
             if win_sig != self._br_last_win_sig:
                 self._br_last_win_sig = win_sig
                 ch = self._br_win_box.get_first_child()
                 while ch:
+                    nxt = ch.get_next_sibling()
+                    self._br_win_box.remove(ch)
+                    ch = nxt
+                if df_active:
+                    b_df = Gtk.Button(label="🖱", tooltip_text=tr("Deskflow активен (нажать чтобы открыть окно)"))
+                    b_df.add_css_class("flat")
+                    b_df.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid deskflow >/dev/null 2>&1 & sleep 0.2 && wmctrl -a Deskflow 2>/dev/null || true"]))
+                    self._br_win_box.append(b_df)
+                if False:
                     nxt = ch.get_next_sibling()
                     self._br_win_box.remove(ch)
                     ch = nxt
