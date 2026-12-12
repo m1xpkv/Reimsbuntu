@@ -289,3 +289,22 @@ POL_DRV
 mkdir -p "$ROOTFS/etc/skel/.config/gtk-3.0" "$ROOTFS/home/reimsbuntu/.config/gtk-3.0"
 echo 'file:///home/reimsbuntu/.local/share/reimsbuntu/Drives Все диски и разделы' > "$ROOTFS/home/reimsbuntu/.config/gtk-3.0/bookmarks"
 chown -R 1000:1000 "$ROOTFS/home/reimsbuntu/.config" 2>/dev/null || true
+
+# Вшиваем правило udev для проброса USB/Bluetooth в QEMU/reims-ctl
+cat << 'UDEV_USB' > "$ROOTFS/etc/udev/rules.d/70-reims-ctl-usb.rules"
+SUBSYSTEM=="usb", MODE="0666"
+UDEV_USB
+
+# Устанавливаем ядро Linux 7.3 OEM (требуется для 3D-ускорения reims-vgpu) внутрь rootfs
+if ! ls "$ROOTFS/boot/vmlinuz-7.3."* >/dev/null 2>&1; then
+    echo "=== Installing Linux 7.3 OEM Kernel into rootfs ==="
+    mount --bind /dev "$ROOTFS/dev" || true
+    mount --bind /proc "$ROOTFS/proc" || true
+    mount --bind /sys "$ROOTFS/sys" || true
+    cp -f /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
+    chroot "$ROOTFS" apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem
+    chroot "$ROOTFS" apt-get clean
+    rm -rf "$ROOTFS/var/lib/apt/lists/"*
+    umount -lf "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys" 2>/dev/null || true
+fi
