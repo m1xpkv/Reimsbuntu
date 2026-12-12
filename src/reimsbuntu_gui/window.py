@@ -2275,6 +2275,9 @@ class OverviewWindow(Adw.ApplicationWindow):
                 open(toml_p, "w", encoding="utf-8").write("\n".join(new_lines) + "\n")
         except Exception:
             pass
+        if hasattr(self, "_vm_status"):
+            gb_val = mem_s.rstrip("G")
+            self._vm_status.set_text(f"Status: Stopped ({gb_val} GB)" if get_lang() == "en" else f"Статус: Стоп ({gb_val} GB)")
         self._refresh_side_ui()
 
     def _on_vm_start_configured(self, _btn) -> None:
