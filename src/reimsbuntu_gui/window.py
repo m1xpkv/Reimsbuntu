@@ -1752,7 +1752,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 is_vm = "hypervisor" in cpu_info.lower()
                 is_intel = "GenuineIntel" in cpu_info
                 is_amd = "AuthenticAMD" in cpu_info
-                has_pstate = os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo")
+                has_pstate = hw_backend.has_turbo_support()
                 has_boost = os.path.exists("/sys/devices/system/cpu/cpufreq/boost")
                 has_msr = os.path.exists("/dev/cpu/0/msr")
                 cpu_vendor = "VM (Hypervisor)" if is_vm else ("Intel" if is_intel else ("AMD" if is_amd else "Generic x86"))
@@ -1828,7 +1828,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         return hw_backend.get_turbo_boost()
 
     def _build_turbo_btn(self) -> Gtk.ToggleButton:
-        has_tb = os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo") or os.path.exists("/sys/devices/system/cpu/cpufreq/boost")
+        has_tb = hw_backend.has_turbo_support()
         is_on = self._is_turbo_enabled()
         self._btn_turbo = Gtk.ToggleButton(label="TURBOBOOST", active=is_on, tooltip_text=tr("Включить / выключить Turbo Boost / Core Performance Boost"))
         self._btn_turbo.set_visible(has_tb)
@@ -2911,7 +2911,7 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _controls_usable(self) -> bool:
         """Controls work via gigactl daemon OR universal hw_backend (sysfs/hwmon/intel_pstate)."""
         hw = hw_backend.detect_hardware()
-        has_hw = bool(hw.get("fan_backend") or hw.get("has_rapl") or os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo"))
+        has_hw = bool(hw.get("fan_backend") or hw.get("has_rapl") or hw_backend.has_turbo_support())
         supported = (self._model.support is not Support.UNSUPPORTED) or has_hw
         return supported and (self._client.available or has_hw)
 

@@ -313,6 +313,6 @@ umount -lf "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys" 2>/dev/null || true
 
 # Разрешаем беспарольное управление Turbo Boost (sysfs) и службой throttled из Reimsbuntu Shell
 cat << 'SUDO_TB' > "$ROOTFS/etc/sudoers.d/reimsbuntu-turbo"
-%sudo ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/devices/system/cpu/intel_pstate/no_turbo, /usr/bin/tee /sys/devices/system/cpu/cpufreq/boost, /usr/bin/systemctl start throttled, /usr/bin/systemctl stop throttled, /usr/bin/systemctl restart throttled
+%sudo ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/devices/system/cpu/intel_pstate/no_turbo, /usr/bin/tee /sys/devices/system/cpu/cpufreq/boost, /usr/bin/tee /sys/devices/system/cpu/cpufreq/policy*/boost, /usr/bin/systemctl start throttled, /usr/bin/systemctl stop throttled, /usr/bin/systemctl restart throttled
 SUDO_TB
 chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-turbo"
