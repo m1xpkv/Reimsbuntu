@@ -1138,7 +1138,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
     def _refresh_side_ui(self):
         try:
-            pid = subprocess.check_output(["pgrep", "-f", "/bin/[q]emu-system-x86_64"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip().splitlines()
+            pid = subprocess.check_output(["pgrep", "-x", "qemu-system-x86_64"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip().splitlines()
             if pid:
                 st = subprocess.check_output(["ps", "-o", "state=", "-p", pid[0]], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
             else:
