@@ -208,7 +208,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._nav.add(overview)
         self._nav.add(self._curve_page)
 
-        self._toasts = Adw.ToastOverlay(child=self._nav)
+        self._root_overlay = Gtk.Overlay(child=self._nav)
+        self._build_bottom_right_tray()
+        self._root_overlay.add_overlay(self._br_tray)
+        self._toasts = Adw.ToastOverlay(child=self._root_overlay)
         self.set_content(self._toasts)
         self._apply_saved_ui_prefs()
         # Клик по пустой области оболочки -> Show Desktop (свернуть/вернуть сторонние окна, оставив Reimsbuntu Shell)
@@ -1810,7 +1813,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             label=tr("⟳ Перезапустить оболочку"),
             tooltip_text=tr("Перезапустить панель Reimsbuntu Shell и системный трей")
         )
-        btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui; pkill -f reimsbuntu-tray; sleep 0.4; nohup /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &"]))
+        btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui"]))
         left.append(btn_restart_shell)
 
         left.append(Gtk.Separator())
@@ -2943,6 +2946,137 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         if self._resync_source == 0:
             self._resync_source = GLib.idle_add(self._resync)
+
+
+    def _build_bottom_right_tray(self) -> None:
+        self._br_tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._br_tray.set_halign(Gtk.Align.END)
+        self._br_tray.set_valign(Gtk.Align.END)
+        self._br_tray.set_margin_end(14)
+        self._br_tray.set_margin_bottom(10)
+        self._br_tray.add_css_class("osd")
+
+        self._br_win_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._br_tray.append(self._br_win_box)
+
+        self._br_stat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._br_tray.append(self._br_stat_box)
+
+        self._br_btn_lang = Gtk.Button(label="EN", tooltip_text=("Язык ввода (Alt+Shift)" if get_lang() == "ru" else "Input language (Alt+Shift)"))
+        self._br_btn_lang.add_css_class("flat")
+        self._br_btn_lang.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "xkblayout-state set +1 2>/dev/null || xdotool key Alt_L+Shift_L 2>/dev/null || true"]))
+        self._br_tray.append(self._br_btn_lang)
+
+        self._br_last_win_sig = None
+        self._br_last_stat_sig = None
+        self._refresh_br_tray()
+        GLib.timeout_add(1500, self._refresh_br_tray)
+
+    def _br_get_lang(self) -> str:
+        try:
+            out = subprocess.check_output(["xset", "-q"], stderr=subprocess.DEVNULL, timeout=0.3).decode()
+            for line in out.splitlines():
+                if "LED mask:" in line:
+                    mask = int(line.split("LED mask:")[1].strip().split()[0], 16)
+                    return "RU" if (mask & 0x00001000) else "EN"
+        except Exception:
+            pass
+        return "EN"
+
+    def _br_app_icon(self, text: str):
+        t = text.lower()
+        if "chrom" in t or "browser" in t: return "🌐", "Browser"
+        if "terminal" in t or "bash" in t or "cmd" in t: return "💻", "Terminal"
+        if "nautilus" in t or "explorer" in t or "files" in t: return "📁", "Files"
+        if "qemu" in t or "reims" in t or "macos" in t: return "🍏", "macOS VM"
+        if "deskflow" in t: return "🖱", "Deskflow"
+        if "time" in t or "дата" in t: return "🕒", "Date & Time"
+        if "update" in t or "обновл" in t: return "🔄", "Update"
+        if "netcenter" in t or "подключ" in t: return "📡", "Connections"
+        return "🪟", text.strip()[:16] or "Window"
+
+    def _refresh_br_tray(self) -> bool:
+        try:
+            import datetime as _dt, time as _tm
+            _tm.tzset()
+            ru = get_lang() == "ru"
+            self._br_btn_lang.set_label(self._br_get_lang())
+
+            # Открытые окна
+            groups = {}
+            try:
+                out = subprocess.check_output(["wmctrl", "-lx"], stderr=subprocess.DEVNULL, timeout=0.3).decode()
+                for line in out.splitlines():
+                    parts = line.split(None, 4)
+                    if len(parts) >= 5:
+                        wid, wclass, title = parts[0], parts[2].lower(), parts[4]
+                        if any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud")) or title.strip() in ("Reimsbuntu", "ReimsbuntuTray"):
+                            continue
+                        ico, name = self._br_app_icon(f"{wclass} {title}")
+                        groups.setdefault((ico, name), []).append(wid)
+            except Exception:
+                pass
+
+            win_sig = tuple((k[0], len(v), v[-1]) for k, v in groups.items())
+            if win_sig != self._br_last_win_sig:
+                self._br_last_win_sig = win_sig
+                ch = self._br_win_box.get_first_child()
+                while ch:
+                    nxt = ch.get_next_sibling()
+                    self._br_win_box.remove(ch)
+                    ch = nxt
+                for (ico, name), wids in list(groups.items())[:5]:
+                    b = Gtk.Button(label=ico, tooltip_text=f"{name} ({len(wids)})" if len(wids) > 1 else name)
+                    b.add_css_class("flat")
+                    w_target = wids[-1]
+                    b.connect("clicked", lambda _x, w=w_target: subprocess.Popen(["bash", "-c", f"wmctrl -i -r {w} -b remove,hidden; wmctrl -i -a {w}"]))
+                    self._br_win_box.append(b)
+
+            # Индикаторы статуса: HUD, Сеть (компактный значок), Часы
+            pills = []
+            hud_on = subprocess.call(["pgrep", "-f", "cpu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+            pills.append(("HUD", ("Угловой HUD телеметрии" if ru else "Corner HUD overlay"), "if pgrep -f cpu-hud >/dev/null; then pkill -f cpu-hud; else nohup /usr/local/bin/cpu-hud >/dev/null 2>&1 & fi", "suggested-action" if hud_on else ""))
+
+            net_ok, net_lbl, net_tip = False, "⚠", ("Нет подключения к сети" if ru else "No network connection")
+            try:
+                rt = subprocess.check_output(["ip", "-4", "route", "show", "default"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
+                m = re.search(r"\bdev\s+(\S+)", rt)
+                if m:
+                    iface = m.group(1)
+                    net_ok = True
+                    if os.path.exists(f"/sys/class/net/{iface}/wireless"):
+                        net_lbl = "📶"
+                        net_tip = f"Wi-Fi ({iface})"
+                    else:
+                        net_lbl = "🌐"
+                        net_tip = f"Ethernet ({iface})"
+            except Exception:
+                pass
+            pills.append((net_lbl, net_tip, "/usr/local/bin/reimsbuntu-netcenter --wifi &", ""))
+
+            _now = _dt.datetime.now()
+            clk_tip = _now.strftime("%A, %d %B %Y") + (" — Нажмите для настройки времени" if ru else " — Click to configure Date & Time")
+            pills.append((_now.strftime("%H:%M"), clk_tip, "/usr/local/bin/reimsbuntu-time &", ""))
+
+            stat_sig = tuple((p[0], p[3]) for p in pills)
+            if stat_sig != self._br_last_stat_sig:
+                self._br_last_stat_sig = stat_sig
+                ch = self._br_stat_box.get_first_child()
+                while ch:
+                    nxt = ch.get_next_sibling()
+                    self._br_stat_box.remove(ch)
+                    ch = nxt
+                for lbl, tip, cmd, css_cls in pills:
+                    b = Gtk.Button(label=lbl, tooltip_text=tip)
+                    b.add_css_class("flat")
+                    if css_cls:
+                        b.add_css_class(css_cls)
+                    if cmd:
+                        b.connect("clicked", lambda _x, c=cmd: subprocess.Popen(["bash", "-c", c]))
+                    self._br_stat_box.append(b)
+        except Exception:
+            pass
+        return True
 
     def _resync(self) -> bool:
         self._resync_source = 0

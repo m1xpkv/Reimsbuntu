@@ -43,7 +43,6 @@ if "reimsbuntu-screenshot" not in txt and "<keyboard>" in txt:
 
 if "ReimsbuntuRulesApplied" not in txt and "<applications>
     <application name="reimsbuntu-gui"><decor>no</decor><layer>below</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
-    <application name="reimsbuntu-tray"><decor>no</decor><layer>above</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
     <application name="reimsbuntu-update-ui"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
     <application name="reimsbuntu-time"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
     <application name="reimsbuntu-netcenter"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>" in txt:
@@ -94,7 +93,6 @@ if [ ! -f /etc/reimsbuntu/installed ]; then
         sleep 1
     done
 else
-    [ -x /usr/local/bin/reimsbuntu-tray ] && /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &
     while true; do
         /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1
         sleep 1
