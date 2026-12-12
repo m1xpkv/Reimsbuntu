@@ -332,3 +332,13 @@ chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-reims-updater"
 # Вшиваем менеджер установки и обновления Deskflow
 cp -f "$SRC_DIR/bin/reimsbuntu-deskflow-mgr" "$ROOTFS/usr/local/bin/reimsbuntu-deskflow-mgr"
 chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-deskflow-mgr"
+
+# Глобальное отключение всплывающего окна автообновления в Deskflow
+mkdir -p "$ROOTFS/etc/xdg/Deskflow"
+cat << 'DF_CFG' > "$ROOTFS/etc/xdg/Deskflow/Deskflow.conf"
+[General]
+enableUpdateCheck=false
+
+[core]
+lastVersion=1.27.0.0
+DF_CFG
