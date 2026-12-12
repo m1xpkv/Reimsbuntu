@@ -60,17 +60,22 @@ def detect_hardware(force: bool = False) -> dict:
     return info
 
 def set_turbo_boost(enabled: bool) -> bool:
-    for p, val in (("/sys/devices/system/cpu/intel_pstate/no_turbo", "0" if enabled else "1"),
-                   ("/sys/devices/system/cpu/cpufreq/boost", "1" if enabled else "0")):
-        if os.path.exists(p):
-            try:
-                with open(p, "w", encoding="utf-8") as f:
-                    f.write(val)
-                return True
-            except Exception:
-                if subprocess.call(["sudo", "-n", "tee", p], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-                    return True
-    return False
+    import subprocess
+    p_intel = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+    p_amd = "/sys/devices/system/cpu/cpufreq/boost"
+    ok = False
+    if os.path.exists(p_intel):
+        val = "0\n" if enabled else "1\n"
+        rc = subprocess.call(["sudo", "-n", "/usr/bin/tee", p_intel], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ok = (rc == 0)
+    elif os.path.exists(p_amd):
+        val = "1\n" if enabled else "0\n"
+        rc = subprocess.call(["sudo", "-n", "/usr/bin/tee", p_amd], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ok = (rc == 0)
+    if os.path.exists("/usr/lib/systemd/system/throttled.service") or os.path.exists("/etc/systemd/system/throttled.service"):
+        act = "start" if enabled else "stop"
+        subprocess.Popen(["sudo", "-n", "/usr/bin/systemctl", act, "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return ok
 
 def get_turbo_boost() -> bool:
     for p, ok_val in (("/sys/devices/system/cpu/intel_pstate/no_turbo", "0"), ("/sys/devices/system/cpu/cpufreq/boost", "1")):

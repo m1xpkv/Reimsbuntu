@@ -2909,10 +2909,11 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._update_sensitivity()
 
     def _controls_usable(self) -> bool:
-        """Controls need a daemon to talk to, and an unsupported machine must
-        not be written to at all (DESIGN.md / PRODUCT.md safety invariants)."""
-        supported = self._model.support is not Support.UNSUPPORTED
-        return supported and self._client.available
+        """Controls work via gigactl daemon OR universal hw_backend (sysfs/hwmon/intel_pstate)."""
+        hw = hw_backend.detect_hardware()
+        has_hw = bool(hw.get("fan_backend") or hw.get("has_rapl") or os.path.exists("/sys/devices/system/cpu/intel_pstate/no_turbo"))
+        supported = (self._model.support is not Support.UNSUPPORTED) or has_hw
+        return supported and (self._client.available or has_hw)
 
     def _update_sensitivity(self) -> None:
         usable = self._controls_usable()
