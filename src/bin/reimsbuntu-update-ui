@@ -167,12 +167,17 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
                 host = ".".join(["api", "github", "com"])
                 repo = "/".join(["repos", "m1xpkv", "Reimsbuntu"])
 
-                req = urllib.request.Request(f"https://{host}/{repo}/commits/main", headers={"User-Agent": "Reimsbuntu-Updater-UI"})
+                req = urllib.request.Request(f"https://{host}/{repo}/commits?per_page=5", headers={"User-Agent": "Reimsbuntu-Updater-UI"})
                 with urllib.request.urlopen(req, timeout=8) as r:
-                    data = json.loads(r.read().decode())
-                sha = data.get("sha", "")[:7]
-                commit_msg = data.get("commit", {}).get("message", "")
-                date = data.get("commit", {}).get("committer", {}).get("date", "")[:10]
+                    commits = json.loads(r.read().decode())
+                latest_c = commits[0] if commits else {}
+                sha = latest_c.get("sha", "")[:7]
+                date = latest_c.get("commit", {}).get("committer", {}).get("date", "")[:10]
+                updates_list = []
+                for c in commits[:5]:
+                    m = (c.get("commit", {}).get("message", "") or "").splitlines()[0].strip()
+                    if m:
+                        updates_list.append(f"• {m}")
 
                 tag = "v1.1.0-beta"
                 rel_notes = ""
@@ -195,11 +200,14 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
                     self.btn_right.set_sensitive(True)
                     self.lbl_rem_val.set_label(f"{tag} ({sha})")
                     self.lbl_sub.set_label(T(f"Актуальная сборка от {date}", f"Latest build from {date}"))
-                    if rel_notes:
-                        self._log(T(f"=== Описание релиза {tag} ===", f"=== Release Notes ({tag}) ==="))
-                        self._log(rel_notes)
+                    if updates_list:
+                        self._log(T("=== Последние обновления (OTA) ===", "=== Latest Updates (OTA) ==="))
+                        for item in updates_list:
+                            self._log(item)
                         self._log("")
-                    self._log(T(f"• Последний коммит ({sha}): {commit_msg}", f"• Latest commit ({sha}): {commit_msg}"))
+                    if rel_notes:
+                        self._log(T(f"=== О выпуске {tag} ===", f"=== Release Notes ({tag}) ==="))
+                        self._log(rel_notes)
                     return False
                 GLib.idle_add(_done)
             except Exception as e:
