@@ -28,7 +28,6 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
             default_width=680,
             default_height=540
         )
-        self.set_keep_above(True)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
