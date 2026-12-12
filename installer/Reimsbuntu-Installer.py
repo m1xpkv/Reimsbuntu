@@ -234,7 +234,7 @@ def scan_hardware_report(lang="ru"):
 
 class ReimsbuntuInstaller(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Reimsbuntu 1.1-beta Installer")
+        super().__init__(application=app, title="Reimsbuntu OS Installer")
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self.set_default_size(780, 540)
         self.set_resizable(False)
@@ -522,7 +522,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
 
     def _apply_texts(self):
         is_live = self._find_sq() is not None
-        self.lw_t.set_text(self._tr("Добро пожаловать в Reimsbuntu 1.1-beta", "Welcome to Reimsbuntu 1.1-beta"))
+        self.lw_t.set_text(self._tr("Добро пожаловать в Reimsbuntu Installer", "Welcome to Reimsbuntu Installer"))
         self.lw_s.set_text(self._tr(
             "Специализированная минималистичная ОС на базе ядра Linux для macOS (Reims) и прямого контроля железа.",
             "Specialized minimal Linux-based OS engineered for macOS (Reims) and direct hardware control."
@@ -562,7 +562,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         self.lu_n.set_text(self._tr("Пользователь:", "Username:")); self.lu_p.set_text(self._tr("Пароль:", "Password:")); self.lu_h.set_text(self._tr("Имя ПК:", "Hostname:"))
         self.lu_kb.set_text(self._tr("Раскладка клавиатуры:", "Keyboard layout:"))
         self.chk_al.set_label(self._tr("Входить сразу в Reimsbuntu без запроса пароля", "Autologin directly into Reimsbuntu without password"))
-        self.bu_b.set_label(self._tr("← Назад", "← Back")); self.bu_i.set_label(self._tr("Установить Reimsbuntu 1.1-beta", "Install Reimsbuntu 1.1-beta"))
+        self.bu_b.set_label(self._tr("← Назад", "← Back")); self.bu_i.set_label(self._tr("Установить Reimsbuntu OS", "Install Reimsbuntu OS"))
 
         self.li_t.set_text(self._tr("Установка системы на диск...", "Installing OS to drive..."))
         self.bi_cancel.set_label(self._tr("✕ Отменить установку", "✕ Cancel Installation"))
@@ -571,7 +571,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
     def _confirm_cancel(self, _):
         dlg = Adw.AlertDialog(
             heading=self._tr("Прервать установку?", "Cancel Installation?"),
-            body=self._tr("Вы действительно хотите остановить процесс установки Reimsbuntu 1.1-beta и выйти?", "Are you sure you want to abort the Reimsbuntu 1.1-beta installation and exit?")
+            body=self._tr("Вы действительно хотите остановить процесс установки Reimsbuntu OS и выйти?", "Are you sure you want to abort the Reimsbuntu OS installation and exit?")
         )
         dlg.add_response("no", self._tr("Продолжить установку", "Continue"))
         dlg.add_response("yes", self._tr("Да, отменить", "Yes, Cancel"))
@@ -698,7 +698,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
                     subprocess.check_call(["sudo", "mount", p1, f"{tgt}/boot/efi"])
 
                 GLib.idle_add(self.pb.set_fraction, 0.50)
-                log("[3/5] Unpacking Reimsbuntu 1.1-beta image to SSD...")
+                log("[3/5] Unpacking Reimsbuntu OS image to SSD...")
                 subprocess.check_call(["sudo", "unsquashfs", "-f", "-da", "32", "-fr", "32", "-processors", "2", "-d", tgt, sq])
                 if self.cancel_flag:
                     return
@@ -829,7 +829,7 @@ set default=0
 set timeout=2
 set root=(hd0,gpt$PART_NUM)
 search --no-floppy --fs-uuid --set=root $ROOT_UUID
-menuentry "Reimsbuntu 1.1-beta" {{
+menuentry "Reimsbuntu OS" {{
     insmod gzio
     insmod part_gpt
     insmod ext2
@@ -872,7 +872,7 @@ if [ "{1 if use_existing_part else 0}" = "0" ]; then
         grub-mkstandalone --format=x86_64-efi --output=/boot/efi/EFI/BOOT/BOOTX64.EFI --locales="" --fonts="" "boot/grub/grub.cfg=/boot/grub/grub.cfg" || true
     fi
 else
-    # Dual-boot: автоматически добавляем пункт Reimsbuntu 1.1-beta в GRUB соседних Linux-систем
+    # Dual-boot: автоматически добавляем пункт Reimsbuntu OS в GRUB соседних Linux-систем
     for other_part in $(lsblk -ln -o PATH,FSTYPE {dev} | awk '$2=="ext4" || $2=="btrfs" {{print $1}}'); do
         [ "$other_part" = "{p2}" ] && continue
         mkdir -p /tmp/other_os
@@ -882,7 +882,7 @@ else
                 cat << OTHER_ENTRY >> /tmp/other_os/boot/grub/grub.cfg
 
 # BEGIN REIMSBUNTU
-menuentry "Reimsbuntu 1.1-beta" {{
+menuentry "Reimsbuntu OS" {{
     insmod gzio
     insmod part_gpt
     insmod ext2
