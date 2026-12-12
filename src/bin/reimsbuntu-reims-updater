@@ -3,7 +3,7 @@ import os, re, glob, shutil, subprocess, threading, locale, urllib.request, json
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk
 
 def is_ru():
     return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
@@ -234,6 +234,12 @@ class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id="org.reimsbuntu.ReimsCtlUpdater")
         self._win = None
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window, .background { background-color: #101216; color: #f2f4f8; } .card { background-color: #181b21; border: 1px solid #262b35; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     def do_activate(self):
         if self._win is None:
             self._win = ReimsCtlUpdaterWin(self)
