@@ -1,5 +1,4 @@
-import shutil
-import os, json, subprocess, urllib.parse, gi
+import os, json, shutil, subprocess, urllib.parse, gi
 gi.require_version("Nautilus", "4.1")
 from gi.repository import GObject, Nautilus
 
@@ -16,7 +15,7 @@ def _fmt_bytes(b: int) -> str:
         b /= 1024.0
     return f"{b:.1f} ПБ"
 
-def _render_drive_svg(pname: str, pct: float, label_text: str, is_unalloc: bool = False) -> str:
+def _render_drive_svg(pname: str, pct: float, top_text: str, sub_text: str, is_unalloc: bool = False) -> str:
     os.makedirs(ICON_DIR, exist_ok=True)
     svg_path = os.path.join(ICON_DIR, f"{pname}.svg")
     pct = max(0.0, min(100.0, pct))
@@ -24,11 +23,12 @@ def _render_drive_svg(pname: str, pct: float, label_text: str, is_unalloc: bool 
     bar_color = "#64748b" if is_unalloc else ("#ef4444" if pct >= 90 else ("#f59e0b" if pct >= 75 else "#38bdf8"))
     dash = 'stroke-dasharray="5,4"' if is_unalloc else ""
     svg = f'''<svg xmlns="{SVG_NS}" width="96" height="96" viewBox="0 0 96 96">
-  <rect x="8" y="18" width="80" height="60" rx="12" fill="#1e293b" stroke="#475569" stroke-width="2.5" {dash}/>
-  <circle cx="20" cy="33" r="4" fill="{bar_color}"/>
-  <text x="54" y="37" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="700" fill="#f8fafc" text-anchor="middle">{label_text}</text>
-  <rect x="14" y="54" width="68" height="12" rx="6" fill="#0f172a"/>
-  <rect x="14" y="54" width="{fill_w}" height="12" rx="6" fill="{bar_color}"/>
+  <rect x="8" y="14" width="80" height="68" rx="12" fill="#1e293b" stroke="#475569" stroke-width="2.5" {dash}/>
+  <circle cx="19" cy="28" r="3.5" fill="{bar_color}"/>
+  <text x="53" y="32" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-weight="800" fill="#f8fafc" text-anchor="middle">{top_text}</text>
+  <text x="48" y="47" font-family="system-ui,-apple-system,sans-serif" font-size="8.5" font-weight="600" fill="#94a3b8" text-anchor="middle">{sub_text}</text>
+  <rect x="14" y="56" width="68" height="11" rx="5.5" fill="#0f172a"/>
+  <rect x="14" y="56" width="{fill_w}" height="11" rx="5.5" fill="{bar_color}"/>
 </svg>'''
     with open(svg_path, "w", encoding="utf-8") as f:
         f.write(svg)
@@ -69,32 +69,34 @@ def sync_drives_view():
 
             if mp:
                 pct = (fsused / psize * 100.0) if psize > 0 else 0.0
-                svg_icon = _render_drive_svg(pname, pct, f"{int(round(pct))}%")
-                name = f"{label} ({pname})\nСвободно {_fmt_bytes(fsavail)} из {_fmt_bytes(psize)}"
+                svg_icon = _render_drive_svg(pname, pct, f"{int(round(pct))}%", f"{_fmt_bytes(fsavail)} своб.")
+                name = f"{label} ({pname})"
                 expected.add(name)
                 fpath = os.path.join(DRIVE_DIR, name)
+                if os.path.lexists(fpath) and os.readlink(fpath) != mp:
+                    os.unlink(fpath)
                 if not os.path.lexists(fpath):
                     os.symlink(mp, fpath)
                 subprocess.call(["gio", "set", "-t", "string", fpath, "metadata::custom-icon", f"file://{svg_icon}"], stderr=subprocess.DEVNULL)
             else:
-                svg_icon = _render_drive_svg(pname, 0.0, fstype)
-                name = f"{label} ({pname}) — {_fmt_bytes(psize)}.desktop"
+                svg_icon = _render_drive_svg(pname, 0.0, fstype, _fmt_bytes(psize))
+                name = f"{label} ({pname}).desktop"
                 expected.add(name)
                 fpath = os.path.join(DRIVE_DIR, name)
                 exec_cmd = f'bash -c \'udisksctl mount -b "{ppath}"; MP=$(lsblk -no MOUNTPOINT "{ppath}" | head -n1); [ -n "$MP" ] && nautilus "$MP" || gnome-disks\''
                 with open(fpath, "w", encoding="utf-8") as f:
-                    f.write(f"[Desktop Entry]\nType=Application\nName={label} ({pname}) — {_fmt_bytes(psize)}\nIcon={svg_icon}\nExec={exec_cmd}\nTerminal=false\n")
+                    f.write(f"[Desktop Entry]\nType=Application\nName={label} ({pname})\nIcon={svg_icon}\nExec={exec_cmd}\nTerminal=false\n")
                 os.chmod(fpath, 0o755)
                 subprocess.call(["gio", "set", "-t", "string", fpath, "metadata::trusted", "true"], stderr=subprocess.DEVNULL)
 
         unalloc = disk_size - used_by_parts
         if unalloc > 64 * 1024 * 1024:
-            svg_icon = _render_drive_svg(f"{disk_name}_unalloc", 0.0, "Свободно", is_unalloc=True)
-            name = f"Незанятое пространство ({disk_name}) — {_fmt_bytes(unalloc)}.desktop"
+            svg_icon = _render_drive_svg(f"{disk_name}_unalloc", 0.0, "Свободно", _fmt_bytes(unalloc), is_unalloc=True)
+            name = f"Незанятое пространство ({disk_name}).desktop"
             expected.add(name)
             fpath = os.path.join(DRIVE_DIR, name)
             with open(fpath, "w", encoding="utf-8") as f:
-                f.write(f"[Desktop Entry]\nType=Application\nName=Незанятое пространство ({disk_name}) — {_fmt_bytes(unalloc)}\nIcon={svg_icon}\nExec=gnome-disks\nTerminal=false\n")
+                f.write(f"[Desktop Entry]\nType=Application\nName=Незанятое пространство ({disk_name})\nIcon={svg_icon}\nExec=gnome-disks\nTerminal=false\n")
             os.chmod(fpath, 0o755)
             subprocess.call(["gio", "set", "-t", "string", fpath, "metadata::trusted", "true"], stderr=subprocess.DEVNULL)
 
@@ -102,12 +104,9 @@ def sync_drives_view():
         if old not in expected:
             full_p = os.path.join(DRIVE_DIR, old)
             try:
-                if os.path.islink(full_p) or os.path.isfile(full_p):
-                    os.unlink(full_p)
-                elif os.path.isdir(full_p):
-                    shutil.rmtree(full_p, ignore_errors=True)
+                os.unlink(full_p)
             except Exception:
-                pass
+                shutil.rmtree(full_p, ignore_errors=True)
 
 class ReimsbuntuDrivesExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider):
     def __init__(self):
