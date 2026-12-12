@@ -8,6 +8,12 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 def is_ru():
     return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
 
+def _ver_tuple(v: str):
+    parts = [int(x) for x in re.findall(r"\d+", v)]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
 def get_local_ver():
     bin_p = shutil.which("deskflow")
     if not bin_p:
@@ -158,7 +164,7 @@ class DeskflowMgrWin(Adw.ApplicationWindow):
                     f"<span foreground='#ff9f0a'><b>📦 Not installed. Version v{r_ver} is available — install now?</b></span>"
                 )
         else:
-            has_upd = bool(r_ver and local_v != "installed" and r_ver != local_v)
+            has_upd = bool(r_ver and local_v != "installed" and _ver_tuple(r_ver) > _ver_tuple(local_v))
             if has_upd and deb_u:
                 self._btn_primary.set_visible(True)
                 self._btn_primary.set_sensitive(True)
