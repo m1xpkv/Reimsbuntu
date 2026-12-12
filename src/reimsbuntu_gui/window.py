@@ -1433,6 +1433,63 @@ class OverviewWindow(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(180, self._bg_check_ota_periodic)
         return self._btn_ota
 
+
+    def _bg_check_devmgr_once(self) -> bool:
+        self._bg_check_devmgr_periodic()
+        return False
+
+    def _bg_check_devmgr_periodic(self) -> bool:
+        import threading
+        def _worker():
+            warn_cnt = 0
+            try:
+                for dev in glob.glob("/sys/bus/pci/devices/*"):
+                    try:
+                        cls = open(f"{dev}/class").read().strip()
+                        ven = open(f"{dev}/vendor").read().strip()[2:]
+                        drv_p = f"{dev}/driver"
+                        drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
+                        if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
+                            warn_cnt += 1
+                    except Exception:
+                        pass
+                for udev in glob.glob("/sys/bus/usb/devices/[0-9]-[0-9]*"):
+                    if ":" in os.path.basename(udev):
+                        continue
+                    try:
+                        prod = open(f"{udev}/product").read().strip() if os.path.exists(f"{udev}/product") else ""
+                        if "root hub" in prod.lower():
+                            continue
+                        ifaces = glob.glob(f"{udev}/{os.path.basename(udev)}:*")
+                        drvs = [ix for ix in ifaces if os.path.islink(f"{ix}/driver")]
+                        if not drvs:
+                            warn_cnt += 1
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+            def _apply_ui():
+                if hasattr(self, "_btn_devmgr"):
+                    if warn_cnt > 0:
+                        self._btn_devmgr.add_css_class("ota-alert")
+                        self._btn_devmgr.set_tooltip_text(
+                            f"Устройства без драйвера ({warn_cnt})! Нажмите для настройки"
+                            if get_lang() == "ru"
+                            else f"Devices need drivers ({warn_cnt})! Click to inspect"
+                        )
+                    else:
+                        self._btn_devmgr.remove_css_class("ota-alert")
+                        self._btn_devmgr.set_tooltip_text(
+                            "Оборудование компьютера, PCI/USB и состояние драйверов"
+                            if get_lang() == "ru"
+                            else "Hardware controllers, PCI/USB & kernel drivers"
+                        )
+                return False
+            GLib.idle_add(_apply_ui)
+        threading.Thread(target=_worker, daemon=True).start()
+        return True
+
     def _bg_check_ota_once(self) -> bool:
         self._bg_check_ota_periodic()
         return False
@@ -1820,12 +1877,14 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
         left.append(btn_netcenter)
 
-        btn_devmgr = Gtk.Button(
+        self._btn_devmgr = Gtk.Button(
             label="🧩 Device Manager" if get_lang() == "en" else "🧩 Диспетчер устройств",
             tooltip_text="Hardware controllers, PCI/USB & kernel drivers" if get_lang() == "en" else "Оборудование компьютера, PCI/USB и состояние драйверов"
         )
-        btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
-        left.append(btn_devmgr)
+        self._btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
+        left.append(self._btn_devmgr)
+        GLib.timeout_add_seconds(3, self._bg_check_devmgr_once)
+        GLib.timeout_add_seconds(60, self._bg_check_devmgr_periodic)
 
         left.append(self._build_audio_panel())
 
