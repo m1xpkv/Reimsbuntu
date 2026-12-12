@@ -26,9 +26,14 @@ def set_ui_status(state: str, msg: str):
         pass
 
 def has_internet() -> bool:
+    import socket
     for _ in range(5):
-        if subprocess.call(["ping", "-c1", "-W2", "1.1.1.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-            return True
+        for host in ("1.1.1.1", "8.8.8.8"):
+            try:
+                with socket.create_connection((host, 53), timeout=2.0):
+                    return True
+            except Exception:
+                pass
         time.sleep(1)
     return False
 
@@ -173,6 +178,8 @@ def probe_nvidia_driver(q: dict):
         return
     next_pkg = cands[0]
     log(f"[NVIDIA] Установка пакета {next_pkg}...")
+    kver = os.uname().release
+    subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", f"linux-headers-{kver}", "dkms"], env=APT_ENV)
     rc = subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", next_pkg], env=APT_ENV)
     tried.append(next_pkg)
     q["tried_pkgs"], q["attempts"] = tried, attempts + 1
