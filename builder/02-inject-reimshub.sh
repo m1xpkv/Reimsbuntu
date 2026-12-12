@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-ROOTFS="$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs"
+ROOTFS="/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs"
 
 cleanup_mounts() {
     for fs in run sys proc dev/pts dev; do
@@ -18,8 +18,8 @@ sudo mount -t devpts devpts "$ROOTFS/dev/pts"
 sudo mount -t tmpfs tmpfs "$ROOTFS/run"
 printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee "$ROOTFS/etc/resolv.conf" > /dev/null
 
-if [ -f $HOME/gigactl_1.0.2_amd64.deb ]; then
-    sudo cp -f $HOME/gigactl_1.0.2_amd64.deb "$ROOTFS/tmp/gigactl.deb"
+if [ -f /home/maxpkv/gigactl_1.0.2_amd64.deb ]; then
+    sudo cp -f /home/maxpkv/gigactl_1.0.2_amd64.deb "$ROOTFS/tmp/gigactl.deb"
 fi
 if [ -d /usr/src/tuxedo-keyboard-3.2.10 ]; then
     sudo mkdir -p "$ROOTFS/usr/src"
@@ -47,9 +47,13 @@ apt-get clean
 echo "=== [2/5] Copying Reimsbuntu GUI, Installer, HUD, TDP & Reims binaries into rootfs ==="
 sudo rm -rf "$ROOTFS/usr/lib/reimsbuntu"
 sudo mkdir -p "$ROOTFS/usr/lib/reimsbuntu" "$ROOTFS/usr/bin" "$ROOTFS/usr/local/bin" "$ROOTFS/usr/share/xsessions" "$ROOTFS/etc/sddm.conf.d" "$ROOTFS/etc/polkit-1/rules.d" "$ROOTFS/etc/modules-load.d"
-sudo cp -a ${SRC_DIR:-./src}/reimsbuntu_gui "$ROOTFS/usr/lib/reimsbuntu/"
+sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Source/reimsbuntu_gui "$ROOTFS/usr/lib/reimsbuntu/"
 sudo cp -a /usr/bin/reimsbuntu-gui "$ROOTFS/usr/bin/"
-sudo cp -a ${INSTALLER_PY:-./installer/Reimsbuntu-Installer.py} "$ROOTFS/usr/local/bin/reimsbuntu-installer"
+sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Source/bin/* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
+sudo chmod +x "$ROOTFS/usr/local/bin/"* 2>/dev/null || true
+sudo ln -sf /usr/bin/nautilus "$ROOTFS/usr/local/bin/pcmanfm-qt"
+sudo ln -sf /usr/bin/nautilus "$ROOTFS/usr/local/bin/pcmanfm"
+sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Installer.py "$ROOTFS/usr/local/bin/reimsbuntu-installer"
 sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-installer"
 
 if [ -d /opt/throttled ] && [ -f /etc/systemd/system/throttled.service ]; then
@@ -64,7 +68,7 @@ sudo cp -a /usr/local/bin/tdp-* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
 sudo cp -f /usr/local/bin/remisbuntu-bg.py "$ROOTFS/usr/local/bin/reimsbuntu-bg.py" 2>/dev/null || true
 
 for bin in reims-ctl reims-vgpu; do
-    BIN_PATH=$(which "$bin" 2>/dev/null || find $HOME /usr/local /opt -name "$bin" -type f 2>/dev/null | head -n 1)
+    BIN_PATH=$(which "$bin" 2>/dev/null || find /home/maxpkv /usr/local /opt -name "$bin" -type f 2>/dev/null | head -n 1)
     if [ -n "$BIN_PATH" ] && [ -f "$BIN_PATH" ]; then
         sudo cp -a "$BIN_PATH" "$ROOTFS/usr/local/bin/$bin"
         sudo chmod +x "$ROOTFS/usr/local/bin/$bin"
@@ -83,7 +87,7 @@ POLKIT_EOF
 
 sudo python3 - << 'PYOB'
 import pathlib
-rc = pathlib.Path("$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/xdg/openbox/rc.xml")
+rc = pathlib.Path("/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/xdg/openbox/rc.xml")
 if rc.exists():
     s = rc.read_text(encoding="utf-8")
     tag = "</applications>"
@@ -91,32 +95,52 @@ if rc.exists():
     if "ReimsbuntuMaximize" not in s and tag in s:
         s = s.replace(tag, rule)
         rc.write_text(s, encoding="utf-8")
-        sk = pathlib.Path("$HOME/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/skel/.config/openbox")
+        sk = pathlib.Path("/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/skel/.config/openbox")
         sk.mkdir(parents=True, exist_ok=True)
         (sk / "rc.xml").write_text(s, encoding="utf-8")
 PYOB
 
 echo "=== [3/5] Creating direct X11 session (Wizard on Live ISO, Shell after install) ==="
-cat << 'SESEOF' | sudo tee "$ROOTFS/usr/local/bin/reimsbuntu-session" > /dev/null
-#!/bin/bash
-export XDG_CURRENT_DESKTOP=Reimsbuntu
-export GDK_BACKEND=x11
+sudo cp -f /home/maxpkv/Desktop/Reimsbuntu-Source/bin/reimsbuntu-session "$ROOTFS/usr/local/bin/reimsbuntu-session"
 
-picom --backend xrender -b >/dev/null 2>&1 &
-/usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
-
-if [ ! -f /etc/reimsbuntu/installed ]; then
-    while true; do
-        sudo -E /usr/local/bin/reimsbuntu-installer >>/tmp/reimsbuntu-installer.log 2>&1
-        sleep 1
-    done
-else
-    while true; do
-        /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1
-        sleep 1
-    done
+# Патчим системный шаблон Openbox (/etc/xdg/openbox/rc.xml и /etc/skel) для всех новых пользователей
+if [ -f "$ROOTFS/etc/xdg/openbox/rc.xml" ]; then
+    sudo python3 - "$ROOTFS/etc/xdg/openbox/rc.xml" <<'PY'
+import sys, pathlib, re, xml.etree.ElementTree as ET
+p = pathlib.Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8")
+if "reimsbuntu-screenshot" not in txt and "<keyboard>" in txt:
+    keys = """  <keybind key="Print">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot</command></action>
+  </keybind>
+  <keybind key="0x6b">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot</command></action>
+  </keybind>
+  <keybind key="S-Print">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot --area</command></action>
+  </keybind>
+  <keybind key="S-0x6b">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot --area</command></action>
+  </keybind>"""
+    txt = txt.replace("<keyboard>", "<keyboard>\n" + keys, 1)
+if "ReimsbuntuRulesApplied" not in txt and "<applications>" in txt:
+    txt = re.sub(r"<focusNew>.*?</focusNew>", "<focusNew>yes</focusNew>", txt)
+    txt = re.sub(r"<followMouse>.*?</followMouse>", "<followMouse>no</followMouse>", txt)
+    txt = re.sub(r"<raiseOnFocus>.*?</raiseOnFocus>", "<raiseOnFocus>yes</raiseOnFocus>", txt)
+    rules = """  <!-- ReimsbuntuRulesApplied -->
+  <application title="Reimsbuntu*"><layer>below</layer></application>
+  <application name="__main__.py"><layer>below</layer></application>
+  <application title="ReimsbuntuTray"><decor>no</decor><layer>above</layer><skip_taskbar>yes</skip_taskbar></application>
+  <application name="qterminal"><maximized>no</maximized></application>"""
+    txt = txt.replace("<applications>", "<applications>\n" + rules, 1)
+ET.fromstring(txt)
+p.write_text(txt, encoding="utf-8")
+PY
+    sudo mkdir -p "$ROOTFS/etc/skel/.config/openbox"
+    sudo cp -f "$ROOTFS/etc/xdg/openbox/rc.xml" "$ROOTFS/etc/skel/.config/openbox/rc.xml"
 fi
-SESEOF
+
+sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-session"
 sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-session"
 
 cat << 'XSEOF' | sudo tee "$ROOTFS/usr/share/xsessions/reimsbuntu.desktop" > /dev/null
@@ -127,9 +151,9 @@ Exec=/usr/local/bin/reimsbuntu-session
 Type=Application
 XSEOF
 
-echo "=== [4/5] Branding OS as Reimsbuntu 1.0 & configuring ZRAM / SDDM ==="
+echo "=== [4/5] Branding OS as Reimsbuntu 1.1-beta & configuring ZRAM / SDDM ==="
 cat << 'OSEOF' | sudo tee "$ROOTFS/etc/os-release" > /dev/null
-PRETTY_NAME="Reimsbuntu 1.0 (x86_64)"
+PRETTY_NAME="Reimsbuntu 1.1-beta (x86_64)"
 NAME="Reimsbuntu"
 VERSION_ID="1.0"
 VERSION="1.0 (Resolute Core)"
@@ -187,7 +211,7 @@ if ! chroot "$ROOTFS" which mpv >/dev/null 2>&1; then
 fi
 
 
-# Разрешаем монтирование внутренних разделов и USB-дисков в pcmanfm-qt без пароля
+# Разрешаем монтирование внутренних разделов и USB-дисков в nautilus без пароля
 mkdir -p "$ROOTFS/etc/polkit-1/rules.d"
 cat << 'PKRULE' > "$ROOTFS/etc/polkit-1/rules.d/49-reimsbuntu-udisks.rules"
 polkit.addRule(function(action, subject) {
@@ -199,7 +223,7 @@ PKRULE
 
 
 # Фиксируем текущую версию и коммит для OTA-обновлений с GitHub
-CUR_SHA=$(git -C $HOME/Desktop/Reimsbuntu-GitHub rev-parse HEAD 2>/dev/null || echo "")
+CUR_SHA=$(git -C /home/maxpkv/Desktop/Reimsbuntu-GitHub rev-parse HEAD 2>/dev/null || echo "")
 cat << RELEOF > "$ROOTFS/etc/reimsbuntu-release"
 VERSION="1.0.0-beta"
 COMMIT="$CUR_SHA"

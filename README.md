@@ -25,7 +25,7 @@
   </a>
 </p>
 
-# Reimsbuntu 1.0 (x86_64)
+# Reimsbuntu 1.1-beta (x86_64)
 
 A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Libadwaita) with zero background overhead, hardware cooling and power limit (`TDP`) control, a corner `HUD` overlay, automatic driver detection, and built-in **Reims (macOS KVM/VFIO)** virtualization support.
 
@@ -38,7 +38,7 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 * Live Network Status & Wi-Fi Manager: Added a real-time network status pill (📶 Wi-Fi / 🌐 Ethernet / ⚠️ Offline) in the top bar alongside active services, and fixed the 📶 Wi-Fi / Network button with automatic fallback (nm-connection-editor → iwgtk → nmtui).
 * Improved CPU Power Limits (TDP) for Intel & AMD: Instant PL1 / PL2 wattage control via kernel intel-rapl / amd-rapl, throttled.conf, and ryzenadj with live Corner HUD telemetry.
 Universal Display & Brightness Control: Smooth laptop backlight and external monitor (DDC/CI) brightness + Redshift color temperature (6500K–2500K).
-Zero-Background Desktop & Smart Installer: On-demand file manager (pcmanfm-qt + udisks2/gvfs one-click disk mounting), ZRAM (zstd 100%), os-prober Dual-Boot support, and post-boot hardware driver detection.
+Zero-Background Desktop & Smart Installer: On-demand file manager (nautilus + udisks2/gvfs one-click disk mounting), ZRAM (zstd 100%), os-prober Dual-Boot support, and post-boot hardware driver detection.
 
 
 ---
@@ -77,7 +77,7 @@ Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu
 
 Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 
-### 1. Reimsbuntu 1.0 Operating System (x86_64)
+### 1. Reimsbuntu 1.1-beta Operating System (x86_64)
 
 
 
@@ -103,11 +103,11 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 ## Writing the ISO Image to a USB Drive
 
 > **IMPORTANT for Windows Users (Rufus):**
-> The `Reimsbuntu-1.0-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
+> The `Reimsbuntu-1.1-beta-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
 
 * **Linux (`dd`):**
   ```bash
-  sudo dd if=Reimsbuntu-1.0-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+  sudo dd if=Reimsbuntu-1.1-beta-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
   ```
 * **Windows / macOS:** **Rufus (strictly DD Image mode)** or **BalenaEtcher**.
 

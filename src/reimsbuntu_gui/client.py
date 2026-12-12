@@ -1,4 +1,4 @@
-"""Hybrid hardware client for Reimsbuntu 1.0.
+"""Hybrid hardware client for Reimsbuntu 1.1-beta.
 
 Connects to the system D-Bus daemon (reimsbuntu / gigactl) when available, and
 seamlessly falls back to direct Linux kernel interfaces (hwmon, platform_profile,

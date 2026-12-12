@@ -1,0 +1,10 @@
+#!/bin/bash
+mkdir -p "$HOME/Pictures"
+FILE="$HOME/Pictures/Screenshot_$(date +%Y%m%d_%H%M%S).png"
+if [ "$1" = "--area" ]; then
+    sleep 0.2
+    scrot -s -f "$FILE" || exit 0
+else
+    scrot "$FILE" || exit 0
+fi
+xclip -selection clipboard -t image/png -i "$FILE" >/dev/null 2>&1 &

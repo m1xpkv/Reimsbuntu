@@ -234,7 +234,7 @@ def scan_hardware_report(lang="ru"):
 
 class ReimsbuntuInstaller(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Reimsbuntu 1.0 Installer")
+        super().__init__(application=app, title="Reimsbuntu 1.1-beta Installer")
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self.set_default_size(780, 540)
         self.set_resizable(False)
@@ -249,7 +249,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         toolbar = Adw.ToolbarView()
         hdr = Adw.HeaderBar()
         tb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        l1 = Gtk.Label(label="Reimsbuntu 1.0 OS Installer"); l1.add_css_class("heading")
+        l1 = Gtk.Label(label="Reimsbuntu 1.1-beta OS Installer"); l1.add_css_class("heading")
         l2 = Gtk.Label(label="by m1xpkv"); l2.add_css_class("dim-label")
         tb.append(l1); tb.append(l2)
         hdr.set_title_widget(tb)
@@ -365,6 +365,21 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         g.attach(self.lu_n, 0, 0, 1, 1); g.attach(self.eu, 1, 0, 1, 1)
         g.attach(self.lu_p, 0, 1, 1, 1); g.attach(self.ep, 1, 1, 1, 1)
         g.attach(self.lu_h, 0, 2, 1, 1); g.attach(self.eh, 1, 2, 1, 1)
+        self.kb_layouts = [
+            ("us,ru", "Русская + English (Alt+Shift / Win+Space)"),
+            ("us", "English US (QWERTY)"),
+            ("us,ua", "Українська + English (Alt+Shift / Win+Space)"),
+            ("us,de", "Deutsch + English (Alt+Shift)"),
+            ("us,fr", "Français + English (Alt+Shift)"),
+            ("us,es", "Español + English (Alt+Shift)"),
+            ("us,pl", "Polski + English (Alt+Shift)"),
+            ("us,tr", "Türkçe + English (Alt+Shift)"),
+        ]
+        self.lu_kb = Gtk.Label(xalign=0.0)
+        self.dd_kb = Gtk.DropDown.new_from_strings([x[1] for x in self.kb_layouts])
+        self.dd_kb.set_selected(0)
+        self.dd_kb.set_hexpand(True)
+        g.attach(self.lu_kb, 0, 3, 1, 1); g.attach(self.dd_kb, 1, 3, 1, 1)
         self.chk_al = Gtk.CheckButton(active=True)
         self.lu_err = Gtk.Label(xalign=0.0, wrap=True); self.lu_err.add_css_class("error")
         nav3 = Gtk.Box(spacing=10, halign=Gtk.Align.END, vexpand=True, valign=Gtk.Align.END)
@@ -507,7 +522,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
 
     def _apply_texts(self):
         is_live = self._find_sq() is not None
-        self.lw_t.set_text(self._tr("Добро пожаловать в Reimsbuntu 1.0", "Welcome to Reimsbuntu 1.0"))
+        self.lw_t.set_text(self._tr("Добро пожаловать в Reimsbuntu 1.1-beta", "Welcome to Reimsbuntu 1.1-beta"))
         self.lw_s.set_text(self._tr(
             "Специализированная минималистичная ОС на базе ядра Linux для macOS (Reims) и прямого контроля железа.",
             "Specialized minimal Linux-based OS engineered for macOS (Reims) and direct hardware control."
@@ -545,8 +560,9 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
 
         self.lu_t.set_text(self._tr("Шаг 4: Учётная запись", "Step 4: User Account"))
         self.lu_n.set_text(self._tr("Пользователь:", "Username:")); self.lu_p.set_text(self._tr("Пароль:", "Password:")); self.lu_h.set_text(self._tr("Имя ПК:", "Hostname:"))
+        self.lu_kb.set_text(self._tr("Раскладка клавиатуры:", "Keyboard layout:"))
         self.chk_al.set_label(self._tr("Входить сразу в Reimsbuntu без запроса пароля", "Autologin directly into Reimsbuntu without password"))
-        self.bu_b.set_label(self._tr("← Назад", "← Back")); self.bu_i.set_label(self._tr("Установить Reimsbuntu 1.0", "Install Reimsbuntu 1.0"))
+        self.bu_b.set_label(self._tr("← Назад", "← Back")); self.bu_i.set_label(self._tr("Установить Reimsbuntu 1.1-beta", "Install Reimsbuntu 1.1-beta"))
 
         self.li_t.set_text(self._tr("Установка системы на диск...", "Installing OS to drive..."))
         self.bi_cancel.set_label(self._tr("✕ Отменить установку", "✕ Cancel Installation"))
@@ -555,7 +571,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
     def _confirm_cancel(self, _):
         dlg = Adw.AlertDialog(
             heading=self._tr("Прервать установку?", "Cancel Installation?"),
-            body=self._tr("Вы действительно хотите остановить процесс установки Reimsbuntu 1.0 и выйти?", "Are you sure you want to abort the Reimsbuntu 1.0 installation and exit?")
+            body=self._tr("Вы действительно хотите остановить процесс установки Reimsbuntu 1.1-beta и выйти?", "Are you sure you want to abort the Reimsbuntu 1.1-beta installation and exit?")
         )
         dlg.add_response("no", self._tr("Продолжить установку", "Continue"))
         dlg.add_response("yes", self._tr("Да, отменить", "Yes, Cancel"))
@@ -597,6 +613,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         pwd = self.ep.get_text()
         host = self.eh.get_text().strip() or "reimsbuntu"
         use_zram, autologin = self.chk_zr.get_active(), self.chk_al.get_active()
+        kb_layout = self.kb_layouts[self.dd_kb.get_selected()][0]
         extra_drvs = self.missing_pkgs if (self.missing_pkgs and self.chk_drv.get_active()) else []
         sq = self._find_sq()
         log = lambda m: GLib.idle_add(self.lbuf.insert, self.lbuf.get_end_iter(), m + "\n")
@@ -681,7 +698,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
                     subprocess.check_call(["sudo", "mount", p1, f"{tgt}/boot/efi"])
 
                 GLib.idle_add(self.pb.set_fraction, 0.50)
-                log("[3/5] Unpacking Reimsbuntu 1.0 image to SSD...")
+                log("[3/5] Unpacking Reimsbuntu 1.1-beta image to SSD...")
                 subprocess.check_call(["sudo", "unsquashfs", "-f", "-da", "32", "-fr", "32", "-processors", "2", "-d", tgt, sq])
                 if self.cancel_flag:
                     return
@@ -709,6 +726,28 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
                 GLib.idle_add(self.pb.set_fraction, 0.85)
                 log("[5/6] Configuring user, adaptive CPU/Fan services & GRUB...")
                 subprocess.call(["sudo", "cp", "-L", "/etc/resolv.conf", f"{tgt}/etc/resolv.conf"])
+
+                # Перенос профилей Wi-Fi из Live-сессии установщика в установленную систему (chmod 0600)
+                wifi_sync_cmd = (
+                    f'mkdir -p "{tgt}/etc/NetworkManager/system-connections"; '
+                    f'if [ -d /etc/NetworkManager/system-connections ] && [ -n "$(ls -A /etc/NetworkManager/system-connections 2>/dev/null)" ]; then '
+                    f'  cp -f /etc/NetworkManager/system-connections/* "{tgt}/etc/NetworkManager/system-connections/" 2>/dev/null || true; '
+                    f'  chown -R root:root "{tgt}/etc/NetworkManager/system-connections"; '
+                    f'  chmod 0600 "{tgt}/etc/NetworkManager/system-connections"/* 2>/dev/null || true; '
+                    f'fi; '
+                    f'if [ -d /var/lib/iwd ] && [ -n "$(ls -A /var/lib/iwd 2>/dev/null)" ]; then '
+                    f'  mkdir -p "{tgt}/var/lib/iwd"; '
+                    f'  cp -f /var/lib/iwd/* "{tgt}/var/lib/iwd/" 2>/dev/null || true; '
+                    f'  chmod 0600 "{tgt}/var/lib/iwd"/* 2>/dev/null || true; '
+                    f'fi'
+                )
+                subprocess.call(["sudo", "bash", "-c", wifi_sync_cmd])
+
+                os.makedirs(f"{tgt}/etc/X11/xorg.conf.d", exist_ok=True)
+                kb_x11 = f'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n    Option "XkbLayout" "{kb_layout}"\n    Option "XkbOptions" "grp:alt_shift_toggle,grp:win_space_toggle"\nEndSection\n'
+                subprocess.run(["sudo", "tee", f"{tgt}/etc/X11/xorg.conf.d/00-keyboard.conf"], input=kb_x11.encode(), stdout=subprocess.DEVNULL)
+                os.makedirs(f"{tgt}/etc/reimsbuntu", exist_ok=True)
+                subprocess.run(["sudo", "tee", f"{tgt}/etc/reimsbuntu/keyboard.conf"], input=(kb_layout + "\n").encode(), stdout=subprocess.DEVNULL)
 
                 sddm_cfg = f"[Theme]\nCurrent=reimsbuntu\n\n[Autologin]\nUser={usr}\nSession=reimsbuntu\n" if autologin else "[Theme]\nCurrent=reimsbuntu\n"
                 subprocess.run(["sudo", "tee", f"{tgt}/etc/sddm.conf"], input=sddm_cfg.encode(), stdout=subprocess.DEVNULL)
@@ -782,7 +821,7 @@ set default=0
 set timeout=2
 set root=(hd0,gpt$PART_NUM)
 search --no-floppy --fs-uuid --set=root $ROOT_UUID
-menuentry "Reimsbuntu 1.0" {{
+menuentry "Reimsbuntu 1.1-beta" {{
     insmod gzio
     insmod part_gpt
     insmod ext2
@@ -803,7 +842,7 @@ if [ "{1 if use_existing_part else 0}" = "0" ]; then
         grub-mkstandalone --format=x86_64-efi --output=/boot/efi/EFI/BOOT/BOOTX64.EFI --locales="" --fonts="" "boot/grub/grub.cfg=/boot/grub/grub.cfg" || true
     fi
 else
-    # Dual-boot: автоматически добавляем пункт Reimsbuntu 1.0 в GRUB соседних Linux-систем
+    # Dual-boot: автоматически добавляем пункт Reimsbuntu 1.1-beta в GRUB соседних Linux-систем
     for other_part in $(lsblk -ln -o PATH,FSTYPE {dev} | awk '$2=="ext4" || $2=="btrfs" {{print $1}}'); do
         [ "$other_part" = "{p2}" ] && continue
         mkdir -p /tmp/other_os
@@ -813,7 +852,7 @@ else
                 cat << OTHER_ENTRY >> /tmp/other_os/boot/grub/grub.cfg
 
 # BEGIN REIMSBUNTU
-menuentry "Reimsbuntu 1.0" {{
+menuentry "Reimsbuntu 1.1-beta" {{
     insmod gzio
     insmod part_gpt
     insmod ext2

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-WORK_DIR="$HOME/Desktop/Reimsbuntu-OS-Builder/work"
+WORK_DIR="/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work"
 ROOTFS="$WORK_DIR/rootfs"
 cleanup_mounts() {
     for m in dev/pts run proc sys dev; do
@@ -40,10 +40,10 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
     linux-image-generic linux-firmware intel-microcode amd64-microcode \
-    systemd-sysv live-boot casper sudo locales console-setup kbd \
+    systemd-sysv live-boot casper sudo locales xkb-data x11-xkb-utils console-setup kbd \
     network-manager wpasupplicant iw \
     xorg xserver-xorg-video-all xserver-xorg-input-all x11-xserver-utils \
-    picom sddm feh fonts-noto-color-emoji fonts-dejavu-core \
+    openbox wmctrl picom sddm feh scrot xclip adwaita-icon-theme papirus-icon-theme xdotool fonts-noto-color-emoji fonts-dejavu-core \
     python3 python3-gi python3-gi-cairo python3-cairo \
     gir1.2-gtk-4.0 gir1.2-adw-1 libadwaita-1-0 \
     gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
@@ -52,10 +52,10 @@ apt-get install -y --no-install-recommends \
     intel-media-va-driver va-driver-all \
     pipewire pipewire-pulse wireplumber pulseaudio-utils \
     qemu-system-x86 qemu-utils ovmf cpu-checker \
-    msr-tools brightnessctl qterminal pcmanfm-qt \
+    msr-tools brightnessctl qterminal nautilus gvfs-backends gvfs-fuse \
     systemd-zram-generator psmisc pciutils usbutils ubuntu-drivers-common curl wget git
 
-locale-gen en_US.UTF-8 ru_RU.UTF-8
+locale-gen en_US.UTF-8 ru_RU.UTF-8 uk_UA.UTF-8 de_DE.UTF-8 fr_FR.UTF-8 es_ES.UTF-8 pl_PL.UTF-8 tr_TR.UTF-8
 apt-get clean
 '
 

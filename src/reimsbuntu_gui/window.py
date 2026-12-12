@@ -1069,6 +1069,8 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         running, paused = bool(st), ("T" in st)
         if hasattr(self, "_tray_box"):
+            self._tray_box.set_visible(False)
+            return
             child = self._tray_box.get_first_child()
             while child:
                 nxt = child.get_next_sibling()
@@ -1708,22 +1710,16 @@ class OverviewWindow(Adw.ApplicationWindow):
             btn_inst.connect("clicked", lambda _b: subprocess.Popen(["sudo", "/usr/local/bin/reimsbuntu-installer"]))
             left.append(btn_inst)
 
-        btn_files = Gtk.Button(label="📁 Explorer", tooltip_text=tr("Открыть файловый менеджер (pcmanfm-qt)"))
-        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session pcmanfm-qt >/dev/null 2>&1 & else setsid pcmanfm-qt >/dev/null 2>&1 & fi"]))
+        btn_files = Gtk.Button(label="📁 Explorer", tooltip_text=tr("Открыть файловый менеджер (nautilus)"))
+        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session nautilus >/dev/null 2>&1 & else setsid nautilus >/dev/null 2>&1 & fi"]))
         left.append(btn_files)
 
         btn_net = Gtk.Button(label=tr("📶 Wi-Fi / Сеть"), tooltip_text=tr("Управление подключениями Wi-Fi и сетью"))
-        net_cmd = (
-            'if command -v nm-connection-editor >/dev/null 2>&1; then setsid nm-connection-editor >/dev/null 2>&1 & '
-            'elif command -v iwgtk >/dev/null 2>&1; then setsid iwgtk >/dev/null 2>&1 & '
-            'elif command -v nmtui >/dev/null 2>&1; then setsid qterminal -e nmtui >/dev/null 2>&1 & '
-            'else setsid qterminal -e bash -c "nmcli device wifi list; echo; read -p \"Press Enter...\"" >/dev/null 2>&1 & fi'
-        )
-        btn_net.connect("clicked", lambda _b, c=net_cmd: subprocess.Popen(["bash", "-c", c]))
+        btn_net.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter", "--wifi"]))
         left.append(btn_net)
 
         btn_bt = Gtk.Button(label="🟦 Bluetooth", tooltip_text=tr("Управление устройствами Bluetooth"))
-        btn_bt.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if command -v blueman-manager >/dev/null 2>&1; then setsid blueman-manager >/dev/null 2>&1 & else setsid qterminal -e bluetoothctl >/dev/null 2>&1 & fi"]))
+        btn_bt.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter", "--bt"]))
         left.append(btn_bt)
 
         left.append(self._build_audio_panel())

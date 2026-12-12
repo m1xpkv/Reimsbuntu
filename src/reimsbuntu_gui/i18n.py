@@ -74,7 +74,7 @@ _TRANS = {
     "🧹 Очистить кэш": "🧹 Clean Cache",
     "Освободить кэш ОЗУ, apt, журналы и миниатюры": "Free RAM cache, apt, logs & thumbnails",
     "📁 Файлы": "📁 Files",
-    "Открыть файловый менеджер (pcmanfm-qt)": "Open File Manager (pcmanfm-qt)",
+    "Открыть файловый менеджер (nautilus)": "Open File Manager (nautilus)",
     "📶 Wi-Fi / Сеть": "📶 Wi-Fi / Network",
     "Управление подключениями Wi-Fi и сетью": "Manage Wi-Fi and network connections",
     "↻ Deskflow": "↻ Deskflow",

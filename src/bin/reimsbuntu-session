@@ -2,30 +2,77 @@
 export XDG_CURRENT_DESKTOP=Reimsbuntu
 export GDK_BACKEND=x11
 
+# 1. Применяем раскладку клавиатуры (из /etc/reimsbuntu/keyboard.conf или us,ru)
+KB_LAYOUT="us,ru"
+[ -f /etc/reimsbuntu/keyboard.conf ] && KB_LAYOUT=$(head -n 1 /etc/reimsbuntu/keyboard.conf | tr -d ' \r\n')
+[ -z "$KB_LAYOUT" ] && KB_LAYOUT="us,ru"
+setxkbmap -model pc105 -layout "$KB_LAYOUT" -variant "," -option "" -option "grp:alt_shift_toggle,grp:win_space_toggle" >/dev/null 2>&1 || true
+
+# 2. Включаем тёмную тему и иконки Papirus-Dark для GTK/Nautilus
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' >/dev/null 2>&1 || true
+
+# 3. Генерируем валидный rc.xml для Openbox (фокус по клику, скриншоты Print/Shift+Print, слой below для Reimsbuntu, плавающий qterminal)
 if command -v openbox >/dev/null 2>&1; then
     mkdir -p "$HOME/.config/openbox"
     if [ ! -f "$HOME/.config/openbox/rc.xml" ] && [ -f /etc/xdg/openbox/rc.xml ]; then
-        cp /etc/xdg/openbox/rc.xml "$HOME/.config/openbox/rc.xml"
+        cp -f /etc/xdg/openbox/rc.xml "$HOME/.config/openbox/rc.xml"
     fi
-    if [ -f "$HOME/.config/openbox/rc.xml" ] && ! grep -q "ReimsbuntuShellLock" "$HOME/.config/openbox/rc.xml"; then
+    if [ -f "$HOME/.config/openbox/rc.xml" ]; then
         python3 - <<'PY'
-import pathlib
+import pathlib, re, xml.etree.ElementTree as ET
 p = pathlib.Path.home() / ".config/openbox/rc.xml"
 txt = p.read_text(encoding="utf-8")
-rule = """  <!-- ReimsbuntuShellLock -->
-  <application class="*" title="*Reimsbuntu*">
-    <decor>no</decor>
-    <maximized>true</maximized>
-    <position force="yes"><x>0</x><y>0</y></position>
-    <layer>normal</layer>
+changed = False
+
+if "reimsbuntu-screenshot" not in txt and "<keyboard>" in txt:
+    keys = """  <keybind key="Print">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot</command></action>
+  </keybind>
+  <keybind key="0x6b">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot</command></action>
+  </keybind>
+  <keybind key="S-Print">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot --area</command></action>
+  </keybind>
+  <keybind key="S-0x6b">
+    <action name="Execute"><command>/usr/local/bin/reimsbuntu-screenshot --area</command></action>
+  </keybind>"""
+    txt = txt.replace("<keyboard>", "<keyboard>\n" + keys, 1)
+    changed = True
+
+if "ReimsbuntuRulesApplied" not in txt and "<applications>" in txt:
+    txt = re.sub(r"<focusNew>.*?</focusNew>", "<focusNew>yes</focusNew>", txt)
+    txt = re.sub(r"<followMouse>.*?</followMouse>", "<followMouse>no</followMouse>", txt)
+    txt = re.sub(r"<raiseOnFocus>.*?</raiseOnFocus>", "<raiseOnFocus>yes</raiseOnFocus>", txt)
+    rules = """  <!-- ReimsbuntuRulesApplied -->
+  <application title="Reimsbuntu*">
+    <layer>below</layer>
   </application>
-"""
-if "<applications>" in txt:
-    txt = txt.replace("<applications>", "<applications>\n" + rule, 1)
+  <application name="__main__.py">
+    <layer>below</layer>
+  </application>
+  <application title="Reimsbuntu — Wi-Fi &amp; Bluetooth">
+    <decor>no</decor>
+    <layer>above</layer>
+  </application>
+  <application title="ReimsbuntuTray">
+    <decor>no</decor>
+    <layer>above</layer>
+    <skip_taskbar>yes</skip_taskbar>
+  </application>
+  <application name="qterminal">
+    <maximized>no</maximized>
+  </application>"""
+    txt = txt.replace("<applications>", "<applications>\n" + rules, 1)
+    changed = True
+
+if changed:
+    ET.fromstring(txt)
     p.write_text(txt, encoding="utf-8")
 PY
     fi
-    openbox --config-file "$HOME/.config/openbox/rc.xml" >/dev/null 2>&1 &
+    (while true; do openbox --config-file "$HOME/.config/openbox/rc.xml" >>/tmp/openbox.log 2>&1; sleep 0.5; done) &
     sleep 0.3
 fi
 
@@ -38,6 +85,7 @@ if [ ! -f /etc/reimsbuntu/installed ]; then
         sleep 1
     done
 else
+    [ -x /usr/local/bin/reimsbuntu-tray ] && /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &
     while true; do
         /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1
         sleep 1

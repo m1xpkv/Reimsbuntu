@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+import os, sys, subprocess, threading, re, signal
+os.environ.setdefault("GDK_BACKEND", "x11")
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Gtk, Adw, Gdk, GLib
+
+PID_FILE = "/tmp/reimsbuntu-netcenter.pid"
+
+def enforce_single_instance():
+    try:
+        if os.path.exists(PID_FILE):
+            old_pid = int(open(PID_FILE).read().strip())
+            if old_pid != os.getpid():
+                os.kill(old_pid, signal.SIGTERM)
+    except Exception:
+        pass
+    try:
+        with open(PID_FILE, "w") as f:
+            f.write(str(os.getpid()))
+    except Exception:
+        pass
+
+def is_en() -> bool:
+    try:
+        v = open(os.path.expanduser("~/.config/reimsbuntu/lang"), encoding="utf-8").read().strip().lower()
+        if v in ("en", "ru"):
+            return v == "en"
+    except Exception:
+        pass
+    return True
+
+def _t(ru: str, en: str) -> str:
+    return en if is_en() else ru
+
+CSS = """
+window { background-color: #16161b; color: #f5f5f7; border: 1px solid rgba(255,255,255,0.16); border-radius: 14px; }
+.card-box { background-color: rgba(34, 34, 42, 0.94); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 12px; }
+.row-item { background-color: rgba(255,255,255,0.04); border-radius: 10px; padding: 9px 12px; }
+.row-item:hover { background-color: rgba(255,255,255,0.09); }
+button.suggested-action { background-image: none; background-color: #0a84ff; color: #fff; font-weight: 600; border-radius: 8px; }
+button.destructive-action { background-image: none; background-color: #ff453a; color: #fff; font-weight: 600; border-radius: 8px; }
+button.close-btn { background-image: none; background-color: rgba(255,69,58,0.22); color: #ff6961; font-weight: 700; border-radius: 8px; min-width: 32px; }
+button.close-btn:hover { background-color: #ff453a; color: #ffffff; }
+.dim { color: #9a9aa4; font-size: 12px; }
+"""
+
+def run_cmd(cmd, timeout=8):
+    try:
+        return subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=timeout).decode("utf-8", errors="ignore")
+    except Exception as e:
+        return getattr(e, "output", b"").decode("utf-8", errors="ignore")
+
+class NetCenterWindow(Adw.ApplicationWindow):
+    def __init__(self, app, start_tab="wifi"):
+        super().__init__(application=app, title="Reimsbuntu — Wi-Fi & Bluetooth")
+        self.set_default_size(500, 580)
+        self.set_resizable(True)
+        self.set_decorated(False)
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        key_ctl = Gtk.EventControllerKey()
+        key_ctl.connect("key-pressed", lambda _c, keyval, _k, _s: (self.get_application().quit(), True)[1] if keyval == Gdk.KEY_Escape else False)
+        self.add_controller(key_ctl)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(14); root.set_margin_bottom(14); root.set_margin_start(16); root.set_margin_end(16)
+
+        hdr = Gtk.Box(spacing=10)
+        drag = Gtk.WindowHandle(hexpand=True)
+        title = Gtk.Label(label=_t("Центр подключений", "Connection Center"), xalign=0.0)
+        title.add_css_class("title-3")
+        drag.set_child(title)
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160)
+        switcher = Gtk.StackSwitcher(stack=self.stack)
+
+        btn_close = Gtk.Button(label="✕", tooltip_text=_t("Закрыть (Esc)", "Close (Esc)"))
+        btn_close.add_css_class("close-btn")
+        btn_close.connect("clicked", lambda _: self.get_application().quit())
+
+        hdr.append(drag); hdr.append(switcher); hdr.append(btn_close)
+        root.append(hdr)
+
+        wifi_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        w_top = Gtk.Box(spacing=10); w_top.add_css_class("card-box")
+        w_lbl = Gtk.Label(label=_t("📡 Адаптер Wi-Fi", "📡 Wi-Fi Adapter"), xalign=0.0, hexpand=True)
+        w_lbl.add_css_class("heading")
+        self.w_sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.w_sw.set_active("enabled" in run_cmd(["nmcli", "radio", "wifi"]).lower())
+        self.w_sw.connect("notify::active", self._on_wifi_toggle)
+        btn_w_scan = Gtk.Button(label=_t("↻ Сканировать", "↻ Scan"))
+        btn_w_scan.connect("clicked", lambda _: self.refresh_wifi(rescan=True))
+        w_top.append(w_lbl); w_top.append(btn_w_scan); w_top.append(self.w_sw)
+        wifi_page.append(w_top)
+
+        self.w_status = Gtk.Label(label=_t("Готово", "Ready"), xalign=0.0); self.w_status.add_css_class("dim")
+        wifi_page.append(self.w_status)
+
+        sc_w = Gtk.ScrolledWindow(vexpand=True)
+        self.w_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sc_w.set_child(self.w_list)
+        wifi_page.append(sc_w)
+        self.stack.add_titled(wifi_page, "wifi", "📶 Wi-Fi")
+
+        bt_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        b_top = Gtk.Box(spacing=10); b_top.add_css_class("card-box")
+        b_lbl = Gtk.Label(label=_t("🟦 Адаптер Bluetooth", "🟦 Bluetooth Adapter"), xalign=0.0, hexpand=True)
+        b_lbl.add_css_class("heading")
+        self.b_sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.b_sw.set_active("powered: yes" in run_cmd(["bluetoothctl", "show"]).lower())
+        self.b_sw.connect("notify::active", self._on_bt_toggle)
+        btn_b_scan = Gtk.Button(label=_t("↻ Поиск (8с)", "↻ Scan (8s)"))
+        btn_b_scan.connect("clicked", lambda _: self.refresh_bt(scan=True))
+        b_top.append(b_lbl); b_top.append(btn_b_scan); b_top.append(self.b_sw)
+        bt_page.append(b_top)
+
+        self.b_status = Gtk.Label(label=_t("Готово", "Ready"), xalign=0.0); self.b_status.add_css_class("dim")
+        bt_page.append(self.b_status)
+
+        sc_b = Gtk.ScrolledWindow(vexpand=True)
+        self.b_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sc_b.set_child(self.b_list)
+        bt_page.append(sc_b)
+        self.stack.add_titled(bt_page, "bt", "🟦 Bluetooth")
+
+        root.append(self.stack)
+        self.set_content(root)
+
+        if start_tab == "bt":
+            self.stack.set_visible_child_name("bt")
+        self.refresh_wifi(rescan=False)
+        self.refresh_bt(scan=False)
+        GLib.timeout_add(120, self._raise_above)
+
+    def _raise_above(self):
+        subprocess.Popen(["wmctrl", "-r", "Reimsbuntu — Wi-Fi & Bluetooth", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        subprocess.Popen(["wmctrl", "-a", "Reimsbuntu — Wi-Fi & Bluetooth"], stderr=subprocess.DEVNULL)
+        return False
+
+    def _clear_box(self, box):
+        while (c := box.get_first_child()) is not None:
+            box.remove(c)
+
+    def _on_wifi_toggle(self, sw, _):
+        state = "on" if sw.get_active() else "off"
+        subprocess.Popen(["nmcli", "radio", "wifi", state])
+        GLib.timeout_add(700, lambda: (self.refresh_wifi(rescan=False), False)[1])
+
+    def refresh_wifi(self, rescan=False):
+        self.w_status.set_text(_t("Сканирование сетей Wi-Fi...", "Scanning Wi-Fi networks...") if rescan else _t("Обновление списка...", "Refreshing list..."))
+        def worker():
+            if rescan:
+                run_cmd(["nmcli", "device", "wifi", "rescan"], timeout=6)
+            out = run_cmd(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"])
+            nets = {}
+            for line in out.splitlines():
+                parts = line.split(":")
+                if len(parts) < 4: continue
+                in_use, ssid, sig, sec = parts[0] == "*", parts[1].strip(), parts[2], parts[3]
+                if not ssid: continue
+                if ssid not in nets or in_use or int(sig or 0) > nets[ssid][1]:
+                    nets[ssid] = (in_use, int(sig or 0), sec)
+            sorted_nets = sorted(nets.items(), key=lambda x: (x[1][0], x[1][1]), reverse=True)
+            GLib.idle_add(self._render_wifi, sorted_nets)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_wifi(self, nets):
+        self._clear_box(self.w_list)
+        if not nets:
+            self.w_status.set_text(_t("Сети Wi-Fi не найдены или адаптер выключен.", "No Wi-Fi networks found or adapter disabled."))
+            return
+        self.w_status.set_text(_t(f"Найдено сетей: {len(nets)}", f"Networks found: {len(nets)}"))
+        for ssid, (in_use, sig, sec) in nets:
+            row = Gtk.Box(spacing=10); row.add_css_class("row-item")
+            icon = "✔" if in_use else ("🔒" if sec and sec != "--" else "📶")
+            lbl = Gtk.Label(label=f"{icon}  {ssid}", xalign=0.0, hexpand=True)
+            sub = Gtk.Label(label=f"{sig}%  {sec or 'Open'}"); sub.add_css_class("dim")
+            row.append(lbl); row.append(sub)
+            if in_use:
+                btn = Gtk.Button(label=_t("Отключить", "Disconnect")); btn.add_css_class("destructive-action")
+                btn.connect("clicked", lambda _, s=ssid: self._wifi_disconnect(s))
+            else:
+                btn = Gtk.Button(label=_t("Подключить", "Connect")); btn.add_css_class("suggested-action")
+                btn.connect("clicked", lambda _, s=ssid, sc=sec: self._wifi_connect_prompt(s, sc))
+            row.append(btn)
+            self.w_list.append(row)
+
+    def _wifi_disconnect(self, ssid):
+        self.w_status.set_text(_t(f"Отключение от {ssid}...", f"Disconnecting from {ssid}..."))
+        threading.Thread(target=lambda: (run_cmd(["nmcli", "connection", "down", ssid]), GLib.idle_add(self.refresh_wifi, False)), daemon=True).start()
+
+    def _wifi_connect_prompt(self, ssid, sec):
+        if not sec or sec == "--":
+            self._do_wifi_connect(ssid, None)
+            return
+        dlg = Adw.Window(transient_for=self, modal=True, title=_t(f"Пароль для {ssid}", f"Password for {ssid}"))
+        dlg.set_default_size(360, 170)
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        b.set_margin_top(16); b.set_margin_bottom(16); b.set_margin_start(16); b.set_margin_end(16)
+        b.append(Gtk.Label(label=_t(f"Введите пароль для сети «{ssid}»:", f"Enter password for «{ssid}»:"), xalign=0.0))
+        pe = Gtk.PasswordEntry(show_peek_icon=True, hexpand=True)
+        b.append(pe)
+        hb = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        bc = Gtk.Button(label=_t("Отмена", "Cancel")); bc.connect("clicked", lambda _: dlg.close())
+        bo = Gtk.Button(label=_t("Подключить", "Connect")); bo.add_css_class("suggested-action")
+        def submit(_=None):
+            pwd = pe.get_text()
+            dlg.close()
+            self._do_wifi_connect(ssid, pwd)
+        pe.connect("activate", submit)
+        bo.connect("clicked", submit)
+        hb.append(bc); hb.append(bo); b.append(hb)
+        dlg.set_content(b); dlg.present()
+
+    def _do_wifi_connect(self, ssid, pwd):
+        self.w_status.set_text(_t(f"Подключение к {ssid}...", f"Connecting to {ssid}..."))
+        def worker():
+            cmd = ["nmcli", "device", "wifi", "connect", ssid]
+            if pwd:
+                cmd += ["password", pwd]
+            out = run_cmd(cmd, timeout=15)
+            GLib.idle_add(self.w_status.set_text, out.strip().splitlines()[-1] if out.strip() else _t("Готово", "Done"))
+            GLib.idle_add(self.refresh_wifi, False)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_bt_toggle(self, sw, _):
+        state = "on" if sw.get_active() else "off"
+        def worker():
+            subprocess.call(["sudo", "rfkill", "unblock", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.call(["sudo", "systemctl", "start", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            run_cmd(["bluetoothctl", "power", state])
+            GLib.idle_add(self.refresh_bt, False)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def refresh_bt(self, scan=False):
+        self.b_status.set_text(_t("Поиск устройств Bluetooth (8 сек)...", "Scanning Bluetooth devices (8s)...") if scan else _t("Загрузка устройств...", "Loading devices..."))
+        def worker():
+            subprocess.call(["sudo", "rfkill", "unblock", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.call(["sudo", "systemctl", "start", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if scan:
+                run_cmd(["bluetoothctl", "--timeout", "8", "scan", "on"], timeout=11)
+            out = run_cmd(["bluetoothctl", "devices"])
+            devs = []
+            for line in out.splitlines():
+                m = re.match(r"Device\s+([0-9A-Fa-f:]{17})\s+(.+)", line.strip())
+                if m:
+                    mac, name = m.group(1), m.group(2)
+                    info = run_cmd(["bluetoothctl", "info", mac])
+                    conn = "Connected: yes" in info
+                    paired = "Paired: yes" in info
+                    devs.append((mac, name, conn, paired))
+            devs.sort(key=lambda x: (x[2], x[3]), reverse=True)
+            GLib.idle_add(self._render_bt, devs)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_bt(self, devs):
+        self._clear_box(self.b_list)
+        if not devs:
+            self.b_status.set_text(_t("Устройства не найдены. Нажмите «Поиск (8с)».", "No devices found. Click «Scan (8s)»."))
+            return
+        self.b_status.set_text(_t(f"Устройств в списке: {len(devs)}", f"Devices listed: {len(devs)}"))
+        for mac, name, conn, paired in devs:
+            row = Gtk.Box(spacing=10); row.add_css_class("row-item")
+            st = _t("Подключено", "Connected") if conn else (_t("Сопряжено", "Paired") if paired else _t("Доступно", "Available"))
+            lbl = Gtk.Label(label=f"{'🟢' if conn else '🟦'}  {name}", xalign=0.0, hexpand=True)
+            sub = Gtk.Label(label=st); sub.add_css_class("dim")
+            row.append(lbl); row.append(sub)
+            if conn:
+                btn = Gtk.Button(label=_t("Отключить", "Disconnect")); btn.add_css_class("destructive-action")
+                btn.connect("clicked", lambda _, m=mac: self._bt_action("disconnect", m))
+            else:
+                btn = Gtk.Button(label=_t("Подключить", "Connect")); btn.add_css_class("suggested-action")
+                btn.connect("clicked", lambda _, m=mac: self._bt_connect(m))
+            row.append(btn)
+            self.b_list.append(row)
+
+    def _bt_connect(self, mac):
+        self.b_status.set_text(_t(f"Сопряжение и подключение {mac}...", f"Pairing & connecting {mac}..."))
+        def worker():
+            run_cmd(["bluetoothctl", "trust", mac], timeout=5)
+            run_cmd(["bluetoothctl", "pair", mac], timeout=10)
+            out = run_cmd(["bluetoothctl", "connect", mac], timeout=10)
+            GLib.idle_add(self.b_status.set_text, out.strip().splitlines()[-1] if out.strip() else _t("Готово", "Done"))
+            GLib.idle_add(self.refresh_bt, False)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _bt_action(self, act, mac):
+        self.b_status.set_text(_t(f"Выполняется {act} {mac}...", f"Running {act} {mac}..."))
+        threading.Thread(target=lambda: (run_cmd(["bluetoothctl", act, mac], timeout=8), GLib.idle_add(self.refresh_bt, False)), daemon=True).start()
+
+class NetCenterApp(Adw.Application):
+    def __init__(self, tab):
+        super().__init__(application_id="org.reimsbuntu.netcenter")
+        self.tab = tab
+    def do_activate(self):
+        win = NetCenterWindow(self, start_tab=self.tab)
+        win.present()
+
+if __name__ == "__main__":
+    enforce_single_instance()
+    tab = "bt" if "--bt" in sys.argv else "wifi"
+    NetCenterApp(tab).run()
