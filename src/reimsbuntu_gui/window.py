@@ -3157,11 +3157,17 @@ class OverviewWindow(Adw.ApplicationWindow):
                     nxt = ch.get_next_sibling()
                     self._br_win_box.remove(ch)
                     ch = nxt
-                for (ico, name), wids in list(groups.items())[:5]:
+                if not hasattr(self, "_br_win_cycle"):
+                    self._br_win_cycle = {}
+                for (ico, name), wids in list(groups.items())[:6]:
                     b = Gtk.Button(label=ico, tooltip_text=f"{name} ({len(wids)})" if len(wids) > 1 else name)
                     b.add_css_class("flat")
-                    w_target = wids[-1]
-                    b.connect("clicked", lambda _x, w=w_target: subprocess.Popen(["bash", "-c", f"wmctrl -i -r {w} -b remove,hidden; wmctrl -i -a {w}"]))
+                    def _on_tray_win_click(_x, wl=list(wids), key=name):
+                        idx = self._br_win_cycle.get(key, 0) % len(wl)
+                        self._br_win_cycle[key] = idx + 1
+                        w = wl[idx]
+                        subprocess.Popen(["bash", "-c", f"wmctrl -r Chromium -b remove,above 2>/dev/null; wmctrl -i -r {w} -b remove,hidden,below; wmctrl -i -a {w}; xdotool windowraise {w} windowfocus {w} 2>/dev/null || true"])
+                    b.connect("clicked", _on_tray_win_click)
                     self._br_win_box.append(b)
 
             # Индикаторы статуса: HUD, Сеть (компактный значок), Часы
