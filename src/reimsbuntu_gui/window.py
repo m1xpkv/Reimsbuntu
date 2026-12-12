@@ -2275,6 +2275,51 @@ class OverviewWindow(Adw.ApplicationWindow):
                 return self._vm_list[idx]
         return "tahoe"
 
+    def _rebuild_usb_list(self) -> None:
+        if not hasattr(self, "_usb_box"):
+            return
+        ch = self._usb_box.get_first_child()
+        while ch:
+            nxt = ch.get_next_sibling()
+            self._usb_box.remove(ch)
+            ch = nxt
+        vm = self._selected_vm_name()
+        toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
+        attached_ids = set()
+        try:
+            raw = open(toml_p, encoding="utf-8").read()
+            attached_ids = set(re.findall(r'id\s*=\s*"([0-9a-fA-F]{4}:[0-9a-fA-F]{4})"', raw))
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output([self._reims_bin(), "usb"], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", "ignore")
+            found = 0
+            for line in out.splitlines():
+                m = re.match(r"^\s*\d+\.\s+(.+?)\s+\[([0-9a-fA-F]{4}:[0-9a-fA-F]{4})\]\s*(.*)$", line)
+                if not m:
+                    continue
+                dev_name, vid_pid, tags = m.group(1).strip(), m.group(2).lower(), m.group(3).lower()
+                if any(k in tags or k in dev_name.lower() for k in ("keyboard", "mouse", "bluetooth", "receiver")):
+                    continue
+                short_name = dev_name.replace("Sonix Technology Co., Ltd. ", "")[:24]
+                cb = Gtk.CheckButton(label=f"{short_name} [{vid_pid}]", active=(vid_pid in attached_ids))
+                cb.connect("toggled", self._on_usb_toggled, vid_pid)
+                self._usb_box.append(cb)
+                found += 1
+            if found == 0:
+                lbl = Gtk.Label(label="No extra USB devices" if get_lang() == "en" else "Нет доп. USB-устройств", xalign=0.0)
+                lbl.add_css_class("dim-label")
+                self._usb_box.append(lbl)
+        except Exception:
+            pass
+
+    def _on_usb_toggled(self, btn: Gtk.CheckButton, vid_pid: str) -> None:
+        if getattr(self, "_sync_disp", False):
+            return
+        vm = self._selected_vm_name()
+        flag = "--add" if btn.get_active() else "--remove"
+        subprocess.Popen([self._reims_bin(), "usb", vm, flag, vid_pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _load_selected_vm_cfg(self) -> None:
         vm = self._selected_vm_name()
         toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
