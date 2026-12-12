@@ -29,7 +29,7 @@ def _write_no_update_cfg(ver=None):
         try:
             if base.startswith("/etc"):
                 subprocess.run(["sudo", "mkdir", "-p", base], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["sudo", "tee", f"{base}/Deskflow.conf"], input=f"[General]\nenableUpdateCheck=false\n\n[core]\nlastVersion={ver}\n".encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["sudo", "tee", f"{base}/Deskflow.conf"], input=f"[General]\nenableUpdateCheck=false\ncloseToTray=true\n\n[core]\nlastVersion={ver}\n".encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 os.makedirs(base, exist_ok=True)
                 cfg_f = os.path.join(base, "Deskflow.conf")
@@ -38,10 +38,10 @@ def _write_no_update_cfg(ver=None):
                     raw = re.sub(r"^enableUpdateCheck=.*$", "enableUpdateCheck=false", raw, flags=re.M)
                     raw = re.sub(r"^lastVersion=.*$", f"lastVersion={ver}", raw, flags=re.M)
                     if "enableUpdateCheck=" not in raw:
-                        raw = f"[General]\nenableUpdateCheck=false\n" + raw
+                        raw = f"[General]\nenableUpdateCheck=false\ncloseToTray=true\n" + raw
                     open(cfg_f, "w").write(raw)
                 else:
-                    open(cfg_f, "w").write(f"[General]\nenableUpdateCheck=false\n\n[core]\nlastVersion={ver}\n")
+                    open(cfg_f, "w").write(f"[General]\nenableUpdateCheck=false\ncloseToTray=true\n\n[core]\nlastVersion={ver}\n")
         except Exception:
             pass
 
@@ -265,7 +265,7 @@ class DeskflowMgrWin(Adw.ApplicationWindow):
         idx = out.index("[General]") + 1
         out.insert(idx, "enableUpdateCheck=false")
         open(cfg_f, "w").write("\n".join(out) + "\n")
-        subprocess.Popen(["bash", "-c", "setsid deskflow >/dev/null 2>&1 &"])
+        subprocess.Popen(["bash", "-c", "setsid deskflow --minimized >/dev/null 2>&1 & sleep 0.3; setsid deskflow >/dev/null 2>&1 &"])
         self.close()
 
 class App(Adw.Application):
