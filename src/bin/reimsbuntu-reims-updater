@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, shutil, subprocess, threading, locale
+import os, re, glob, shutil, subprocess, threading, locale, urllib.request, json
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
@@ -14,25 +14,28 @@ def find_reims_ctl():
             return c
     return None
 
+def find_checkout_dir():
+    for d in sorted(glob.glob("/home/*/reims-vgpu")):
+        if os.path.isdir(os.path.join(d, ".git")):
+            return d
+    return None
+
 class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
         self.en = not is_ru()
         self.set_title("Reims-ctl & vGPU Updater" if self.en else "Обновление reims-ctl и vGPU")
-        self.set_default_size(640, 480)
+        self.set_default_size(640, 490)
         self._busy = False
+        self._has_update = False
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_content(box)
-
-        hdr = Adw.HeaderBar()
-        box.append(hdr)
+        box.append(Adw.HeaderBar())
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        content.set_margin_top(18)
-        content.set_margin_bottom(18)
-        content.set_margin_start(20)
-        content.set_margin_end(20)
+        content.set_margin_top(18); content.set_margin_bottom(18)
+        content.set_margin_start(20); content.set_margin_end(20)
         box.append(content)
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -48,15 +51,13 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         self._ver_lbl = Gtk.Label(label="Checking version..." if self.en else "Проверка версии...", xalign=0.0, wrap=True)
         self._ver_lbl.add_css_class("dim-label")
         c_in.append(self._ver_lbl)
-
         content.append(card)
 
         btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self._btn_update = Gtk.Button(label="⬆ Update reims-ctl & QEMU" if self.en else "⬆ Обновить reims-ctl и QEMU")
-        self._btn_update.add_css_class("suggested-action")
-        self._btn_update.add_css_class("pill")
-        self._btn_update.connect("clicked", self._on_update_clicked)
-        btn_row.append(self._btn_update)
+        self._btn_action = Gtk.Button(label="🔍 Check Update" if self.en else "🔍 Проверить обновления")
+        self._btn_action.add_css_class("pill")
+        self._btn_action.connect("clicked", self._on_action_clicked)
+        btn_row.append(self._btn_action)
 
         self._btn_doctor = Gtk.Button(label="🩺 Run Doctor Check" if self.en else "🩺 Диагностика (Doctor)")
         self._btn_doctor.add_css_class("pill")
@@ -66,6 +67,9 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         self._spinner = Gtk.Spinner()
         btn_row.append(self._spinner)
         content.append(btn_row)
+
+        self._status_lbl = Gtk.Label(label="", xalign=0.0, wrap=True)
+        content.append(self._status_lbl)
 
         log_lbl = Gtk.Label(label="Live Output:" if self.en else "Журнал выполнения:", xalign=0.0)
         log_lbl.add_css_class("heading")
@@ -81,6 +85,7 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         content.append(sw)
 
         self._refresh_info()
+        self._check_updates_async()
 
     def _append_log(self, text: str):
         end = self._buf.get_end_iter()
@@ -88,23 +93,93 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         mark = self._buf.create_mark(None, self._buf.get_end_iter(), False)
         self._tv.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
 
+    def _get_installed_sha(self):
+        rc = find_reims_ctl()
+        if not rc:
+            return None, ""
+        try:
+            ver = subprocess.check_output([rc, "--version"], stderr=subprocess.STDOUT, timeout=3).decode().strip()
+            m = re.search(r"\(([0-9a-f]{7,40})\)", ver)
+            return (m.group(1) if m else ""), ver
+        except Exception as e:
+            return None, str(e)
+
     def _refresh_info(self):
         rc = find_reims_ctl()
         if not rc:
             self._ver_lbl.set_text("reims-ctl binary not found" if self.en else "Бинарный файл reims-ctl не найден")
-            self._btn_update.set_sensitive(False)
+            self._btn_action.set_sensitive(False)
             return
-        try:
-            ver = subprocess.check_output([rc, "--version"], stderr=subprocess.STDOUT, timeout=3).decode().strip()
-        except Exception as e:
-            ver = str(e)
+        _, ver = self._get_installed_sha()
         self._ver_lbl.set_text(f"Installed: {ver} ({rc})" if self.en else f"Установлено: {ver} ({rc})")
+
+    def _check_updates_async(self):
+        if self._busy:
+            return
+        self._busy = True
+        self._btn_action.set_sensitive(False)
+        self._btn_doctor.set_sensitive(False)
+        self._spinner.start()
+        self._status_lbl.set_text("Checking upstream repository..." if self.en else "Проверка обновлений в репозитории...")
+
+        def worker():
+            inst_sha, _ = self._get_installed_sha()
+            remote_sha = ""
+            err_msg = ""
+            chk_dir = find_checkout_dir()
+            if chk_dir:
+                try:
+                    subprocess.run(["git", "-C", chk_dir, "fetch", "--quiet"], timeout=12, check=False)
+                    remote_sha = subprocess.check_output(["git", "-C", chk_dir, "rev-parse", "FETCH_HEAD"], timeout=4).decode().strip()
+                except Exception as ex:
+                    err_msg = str(ex)
+            if not remote_sha:
+                try:
+                    api_url = "https://api" + chr(46) + "github" + chr(46) + "com/repos/reims-vgpu/reims-vgpu/commits/HEAD"
+                    req = urllib.request.Request(api_url, headers={"User-Agent": "Reimsbuntu"})
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        remote_sha = json.loads(r.read().decode()).get("sha", "")
+                except Exception as ex2:
+                    if not err_msg:
+                        err_msg = str(ex2)
+            GLib.idle_add(self._on_check_done, inst_sha, remote_sha, err_msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_check_done(self, inst_sha, remote_sha, err_msg):
+        self._busy = False
+        self._spinner.stop()
+        self._btn_action.set_sensitive(True)
+        self._btn_doctor.set_sensitive(True)
+        self._refresh_info()
+
+        if remote_sha and inst_sha and not remote_sha.startswith(inst_sha) and not inst_sha.startswith(remote_sha):
+            self._has_update = True
+            self._btn_action.set_label("⬇ Download & Install Update" if self.en else "⬇ Загрузить и установить обновление")
+            self._btn_action.add_css_class("suggested-action")
+            self._status_lbl.set_markup(
+                f"<span foreground='#ff9f0a'><b>⬆ Доступна новая версия ({remote_sha[:9]})! Нажмите кнопку выше для установки.</b></span>"
+                if not self.en else
+                f"<span foreground='#ff9f0a'><b>⬆ Update available ({remote_sha[:9]})! Click above to download & install.</b></span>"
+            )
+        else:
+            self._has_update = False
+            self._btn_action.set_label("🔍 Check Update" if self.en else "🔍 Проверить обновления")
+            self._btn_action.remove_css_class("suggested-action")
+            if err_msg and not remote_sha:
+                self._status_lbl.set_text(f"⚠ Не удалось проверить сеть: {err_msg}" if not self.en else f"⚠ Network check failed: {err_msg}")
+            else:
+                self._status_lbl.set_markup(
+                    "<span foreground='#30d158'><b>✔ Обновления отсутствуют — у вас установлена последняя стабильная версия.</b></span>"
+                    if not self.en else
+                    "<span foreground='#30d158'><b>✔ No updates available — you have the latest stable version.</b></span>"
+                )
 
     def _run_cmd_async(self, args):
         if self._busy:
             return
         self._busy = True
-        self._btn_update.set_sensitive(False)
+        self._btn_action.set_sensitive(False)
         self._btn_doctor.set_sensitive(False)
         self._spinner.start()
         self._buf.set_text("")
@@ -126,14 +201,25 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
     def _on_cmd_done(self):
         self._busy = False
         self._spinner.stop()
-        self._btn_update.set_sensitive(True)
+        self._btn_action.set_sensitive(True)
         self._btn_doctor.set_sensitive(True)
+        self._has_update = False
+        self._btn_action.set_label("🔍 Check Update" if self.en else "🔍 Проверить обновления")
+        self._btn_action.remove_css_class("suggested-action")
         self._refresh_info()
+        self._status_lbl.set_markup(
+            "<span foreground='#30d158'><b>✔ Операция завершена. Установлена актуальная версия.</b></span>"
+            if not self.en else
+            "<span foreground='#30d158'><b>✔ Operation completed. You are on the latest version.</b></span>"
+        )
 
-    def _on_update_clicked(self, _btn):
-        rc = find_reims_ctl()
-        if rc:
-            self._run_cmd_async([rc, "update"])
+    def _on_action_clicked(self, _btn):
+        if self._has_update:
+            rc = find_reims_ctl()
+            if rc:
+                self._run_cmd_async([rc, "update"])
+        else:
+            self._check_updates_async()
 
     def _on_doctor_clicked(self, _btn):
         rc = find_reims_ctl()
