@@ -222,6 +222,16 @@ class DeskflowMgrWin(Adw.ApplicationWindow):
         self.refresh_check()
 
     def _on_launch_clicked(self, _btn):
+        cfg_d = os.path.expanduser("~/.config/Deskflow")
+        os.makedirs(cfg_d, exist_ok=True)
+        cfg_f = os.path.join(cfg_d, "Deskflow.conf")
+        lines = open(cfg_f).read().splitlines() if os.path.exists(cfg_f) else ["[General]"]
+        out = [l for l in lines if not l.strip().startswith("enableUpdateCheck")]
+        if "[General]" not in out:
+            out.insert(0, "[General]")
+        idx = out.index("[General]") + 1
+        out.insert(idx, "enableUpdateCheck=false")
+        open(cfg_f, "w").write("\n".join(out) + "\n")
         subprocess.Popen(["bash", "-c", "setsid deskflow >/dev/null 2>&1 &"])
         self.close()
 
