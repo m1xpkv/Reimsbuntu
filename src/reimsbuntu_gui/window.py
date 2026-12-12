@@ -1,3 +1,4 @@
+import threading
 """The main window: the Overview, and the navigation host for screen two.
 
 Layout follows DESIGN.md, top-to-bottom, beginner-first: the verification
@@ -25,7 +26,7 @@ import math
 
 import os
 import re
-import subprocess, threading
+import subprocess
 import gi
 
 gi.require_version("Gtk", "4.0")
