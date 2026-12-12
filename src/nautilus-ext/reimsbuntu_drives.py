@@ -1,3 +1,4 @@
+import shutil
 import os, json, subprocess, urllib.parse, gi
 gi.require_version("Nautilus", "4.1")
 from gi.repository import GObject, Nautilus
@@ -99,8 +100,12 @@ def sync_drives_view():
 
     for old in os.listdir(DRIVE_DIR):
         if old not in expected:
+            full_p = os.path.join(DRIVE_DIR, old)
             try:
-                os.unlink(os.path.join(DRIVE_DIR, old))
+                if os.path.islink(full_p) or os.path.isfile(full_p):
+                    os.unlink(full_p)
+                elif os.path.isdir(full_p):
+                    shutil.rmtree(full_p, ignore_errors=True)
             except Exception:
                 pass
 
