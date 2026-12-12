@@ -2315,6 +2315,13 @@ class OverviewWindow(Adw.ApplicationWindow):
                 cb = Gtk.CheckButton(label=f"{short_name} [{vid_pid}]", active=(vid_pid in attached_ids))
                 cb.connect("toggled", self._on_usb_toggled, vid_pid)
                 self._usb_box.append(cb)
+                sub = Gtk.Label(
+                    label="Pass device directly to macOS (returns to Linux on stop)" if get_lang() == "en" else "Передать устройство в macOS (вернётся в Linux после стопа)",
+                    xalign=0.0, wrap=True
+                )
+                sub.add_css_class("dim-label")
+                sub.add_css_class("caption")
+                self._usb_box.append(sub)
                 found += 1
             if found == 0:
                 lbl = Gtk.Label(label="No extra USB devices" if get_lang() == "en" else "Нет доп. USB-устройств", xalign=0.0)
