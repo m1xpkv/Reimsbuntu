@@ -1,4 +1,3 @@
-import threading
 """The main window: the Overview, and the navigation host for screen two.
 
 Layout follows DESIGN.md, top-to-bottom, beginner-first: the verification
@@ -18,6 +17,7 @@ Two rules the wiring depends on:
   straight back to the daemon.
 """
 from __future__ import annotations
+import threading
 import glob
 import json
 import time
@@ -247,7 +247,6 @@ class OverviewWindow(Adw.ApplicationWindow):
                         self._hidden_wids = []
                 except Exception:
                     pass
-            import threading
             threading.Thread(target=_toggle_windows, daemon=True).start()
         bg_click.connect("pressed", _on_bg_pressed)
         self.add_controller(bg_click)
@@ -1536,7 +1535,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         return False
 
     def _bg_check_devmgr_periodic(self) -> bool:
-        import threading
         def _worker():
             warn_cnt = 0
             try:
@@ -1775,7 +1773,6 @@ class OverviewWindow(Adw.ApplicationWindow):
 
             GLib.idle_add(_show_ui)
 
-        import threading
         threading.Thread(target=_worker, daemon=True).start()
 
     def _launch_hud_with_hw_probe(self, btn: Gtk.ToggleButton) -> None:
@@ -1867,7 +1864,6 @@ class OverviewWindow(Adw.ApplicationWindow):
                 return False
             GLib.idle_add(_finish)
 
-        import threading
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_hud_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
