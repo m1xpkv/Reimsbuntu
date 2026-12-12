@@ -134,12 +134,22 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
         GLib.timeout_add(150, self.check_updates)
 
     def _get_local_ver(self):
+        ver = "1.2.0-stable"
         try:
             if os.path.exists("/etc/reimsbuntu-release"):
-                return open("/etc/reimsbuntu-release").read().strip()
+                v = open("/etc/reimsbuntu-release").read().strip()
+                if v:
+                    ver = v
         except Exception:
             pass
-        return "1.2.0-stable"
+        sha = ""
+        try:
+            sha_p = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
+            if os.path.exists(sha_p):
+                sha = open(sha_p).read().strip()[:7]
+        except Exception:
+            pass
+        return f"{ver} ({sha})" if sha else ver
 
     def _log(self, text):
         end = self.buf.get_end_iter()
