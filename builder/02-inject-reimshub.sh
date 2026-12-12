@@ -347,3 +347,7 @@ DF_CFG
 cat << 'APT_DF' > "$ROOTFS/etc/apt/apt.conf.d/99-reimsbuntu-deskflow"
 DPkg::Post-Invoke { "VER=$(dpkg-query -W -f='${Version}' deskflow 2>/dev/null); if [ -n \"$VER\" ]; then mkdir -p /etc/xdg/Deskflow; printf '[General]\nenableUpdateCheck=false\ncloseToTray=true\n\n[core]\nlastVersion=%s\n' \"$VER\" > /etc/xdg/Deskflow/Deskflow.conf; for u in /home/*; do [ -f \"$u/.config/Deskflow/Deskflow.conf\" ] && sed -i \"s/^lastVersion=.*/lastVersion=$VER/\" \"$u/.config/Deskflow/Deskflow.conf\"; done; fi"; };
 APT_DF
+
+# Вшиваем лаунчер/автоустановщик диспетчера задач Resources (нулевая фоновая нагрузка)
+cp -f "$SRC_DIR/bin/reimsbuntu-taskmgr" "$ROOTFS/usr/local/bin/reimsbuntu-taskmgr"
+chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-taskmgr"

@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+import os, json, shutil, subprocess, threading, locale
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+
+def is_ru():
+    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+
+class TaskMgrInstallerWin(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.en = not is_ru()
+        self.set_title("Task Manager (Resources)" if self.en else "Диспетчер задач (Resources)")
+        self.set_default_size(520, 360)
+        self._busy = False
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.set_content(box)
+        box.append(Adw.HeaderBar())
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_top(18); content.set_margin_bottom(18)
+        content.set_margin_start(20); content.set_margin_end(20)
+        box.append(content)
+
+        title = Gtk.Label(label="Resources — Native GTK4 System & Process Monitor" if self.en else "Resources — GTK4 Диспетчер задач и ресурсов", xalign=0.0, wrap=True)
+        title.add_css_class("title-3")
+        content.append(title)
+
+        desc = Gtk.Label(
+            label="Zero background overhead when closed. Shows Processes, CPU, RAM, GPU & NVMe." if self.en else
+                  "Нулевая нагрузка в фоне после закрытия. Показывает процессы, CPU, RAM, GPU и диски.",
+            xalign=0.0, wrap=True
+        )
+        desc.add_css_class("dim-label")
+        content.append(desc)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._btn_inst = Gtk.Button(label="⬇ Install & Open Resources" if self.en else "⬇ Установить и открыть")
+        self._btn_inst.add_css_class("suggested-action")
+        self._btn_inst.add_css_class("pill")
+        self._btn_inst.connect("clicked", self._on_install)
+        row.append(self._btn_inst)
+
+        self._spinner = Gtk.Spinner()
+        row.append(self._spinner)
+        content.append(row)
+
+        sw = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        sw.add_css_class("card")
+        self._buf = Gtk.TextBuffer()
+        tv = Gtk.TextView(buffer=self._buf, editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.set_top_margin(8); tv.set_bottom_margin(8); tv.set_left_margin(10); tv.set_right_margin(10)
+        sw.set_child(tv)
+        self._tv = tv
+        content.append(sw)
+
+    def _log(self, text: str):
+        end = self._buf.get_end_iter()
+        self._buf.insert(end, text)
+        mark = self._buf.create_mark(None, self._buf.get_end_iter(), False)
+        self._tv.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+
+    def _on_install(self, _btn):
+        if self._busy:
+            return
+        self._busy = True
+        self._btn_inst.set_sensitive(False)
+        self._spinner.start()
+        self._buf.set_text("")
+
+        def worker():
+            try:
+                p = subprocess.Popen(
+                    ["bash", "-c", "sudo apt-get update && sudo apt-get install -y --no-install-recommends resources"],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                )
+                for line in iter(p.stdout.readline, ""):
+                    GLib.idle_add(self._log, line)
+                p.wait()
+                GLib.idle_add(self._done, p.returncode)
+            except Exception as ex:
+                GLib.idle_add(self._log, f"\nError: {ex}\n")
+                GLib.idle_add(self._done, 1)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _done(self, rc: int):
+        self._busy = False
+        self._spinner.stop()
+        self._btn_inst.set_sensitive(True)
+        if rc == 0 and shutil.which("resources"):
+            subprocess.Popen(["bash", "-c", "setsid resources >/dev/null 2>&1 & sleep 0.3 && wmctrl -a Resources 2>/dev/null || true"])
+            self.close()
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reimsbuntu.TaskMgrInstaller")
+        self._win = None
+        self._last_dark = None
+        self._css = None
+
+    def _sync_theme(self):
+        dark = True
+        try:
+            ui_p = os.path.expanduser("~/.config/reimsbuntu/ui.json")
+            if os.path.exists(ui_p):
+                dark = bool(json.loads(open(ui_p, encoding="utf-8").read()).get("dark", True))
+        except Exception:
+            pass
+        if dark != self._last_dark:
+            self._last_dark = dark
+            sm = Adw.StyleManager.get_default()
+            sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+            if self._css is not None:
+                if dark:
+                    self._css.load_from_data(b"window, .background { background-color: #101216; color: #f2f4f8; } .card { background-color: #181b21; border: 1px solid #262b35; }")
+                else:
+                    self._css.load_from_data(b"window, .background { background-color: #f6f8fa; color: #111827; } .card { background-color: #ffffff; border: 1px solid #d1d5db; }")
+        return True
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        self._css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._sync_theme()
+        GLib.timeout_add(500, self._sync_theme)
+
+    def do_activate(self):
+        if self._win is None:
+            self._win = TaskMgrInstallerWin(self)
+        self._win.present()
+        subprocess.Popen(["bash", "-c", "sleep 0.15 && wmctrl -r 'Task Manager' -b add,above 2>/dev/null; wmctrl -a 'Task Manager' 2>/dev/null"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+if __name__ == "__main__":
+    if shutil.which("resources"):
+        subprocess.Popen(["bash", "-c", "setsid resources >/dev/null 2>&1 & sleep 0.25 && wmctrl -a Resources 2>/dev/null || true"])
+    else:
+        App().run([])

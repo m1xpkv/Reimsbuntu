@@ -1916,6 +1916,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         )
         self._btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
         left.append(self._btn_devmgr)
+
+        self._btn_taskmgr = Gtk.Button(
+            label="📊 Task Manager" if get_lang() == "en" else "📊 Диспетчер задач",
+            tooltip_text=tr("Открыть диспетчер задач и ресурсов (Resources, без фоновой нагрузки)")
+        )
+        self._btn_taskmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-taskmgr"]))
+        left.append(self._btn_taskmgr)
         GLib.timeout_add_seconds(3, self._bg_check_devmgr_once)
         GLib.timeout_add_seconds(5400, self._bg_check_devmgr_periodic)
 
