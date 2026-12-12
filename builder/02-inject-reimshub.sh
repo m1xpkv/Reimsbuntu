@@ -302,7 +302,7 @@ mount --bind /proc "$ROOTFS/proc" || true
 mount --bind /sys "$ROOTFS/sys" || true
 cp -f /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
 chroot "$ROOTFS" apt-get update -qq
-DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem linux-modules-7.3.0-1007-oem
 if ls "$ROOTFS/boot/vmlinuz-7.3."* >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get purge -y 'linux-image-7.0*' 'linux-headers-7.0*' 'linux-modules-7.0*' 'linux-modules-extra-7.0*' || true
     DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get autoremove -y --purge || true
