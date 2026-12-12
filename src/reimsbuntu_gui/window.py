@@ -1038,7 +1038,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
     def _on_tahoe_run(self, _b, gb):
         vm_name = self._selected_vm_name()
-        run_cmd = f"(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; if [ -x /usr/local/bin/start-tahoe ]; then setsid /usr/local/bin/start-tahoe {gb} >/dev/null 2>&1 & else setsid {self._find_reims_ctl()} start {vm_name} >/dev/null 2>&1 & fi"
+        run_cmd = f"(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid {self._reims_bin()} start {vm_name} >/tmp/reims-vm.log 2>&1 &"
         subprocess.Popen(["bash", "-c", run_cmd])
         self._toasts.add_toast(Adw.Toast(title=f"Starting {vm_name} ({gb} GB)..." if get_lang() == "en" else f"Запуск {vm_name} ({gb} ГБ)...", timeout=3))
         GLib.timeout_add(800, self._refresh_side_ui)
@@ -2294,7 +2294,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         if vm == "tahoe":
             self._on_tahoe_run(None, gb)
         else:
-            subprocess.Popen(["bash", "-c", f"reims-ctl start {vm} &"])
+            subprocess.Popen(["bash", "-c", f"setsid {self._reims_bin()} start {vm} >/tmp/reims-vm.log 2>&1 &"])
             en = get_lang() == "en"
             self._toasts.add_toast(Adw.Toast(title=f"Starting {vm} ({mem_s})..." if en else f"Запуск {vm} ({mem_s})...", timeout=3))
 
