@@ -741,7 +741,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         cpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         cpu_row.append(Gtk.Label(label="CPU cores:" if en else "Ядра CPU:", xalign=0.0, hexpand=True))
-        self._cpu_options = ["4", "6", "8", "10", "12", "16"]
+        self._cpu_options = [str(i) for i in range(1, 65)]
         self._dd_cpu = Gtk.DropDown.new_from_strings(self._cpu_options)
         self._dd_cpu.set_selected(self._cpu_options.index("8"))
         self._dd_cpu.connect("notify::selected", self._on_vm_param_changed)
