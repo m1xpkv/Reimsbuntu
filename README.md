@@ -91,7 +91,7 @@ Comparison of running a **macOS QEMU/KVM Virtual Machine (`reims-ctl`)** on iden
 
 Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 
-### 1. Reimsbuntu 1.2 Stable Operating System (x86_64)
+### 1. Reimsbuntu 1 Stable Operating System (x86_64)
 
 
 
