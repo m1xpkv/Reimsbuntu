@@ -1785,6 +1785,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
         left.append(btn_netcenter)
 
+        btn_devmgr = Gtk.Button(label=tr("🧩 Диспетчер устройств"), tooltip_text=tr("Оборудование компьютера, PCI/USB и состояние драйверов"))
+        btn_devmgr.connect("clicked", self._on_open_device_manager)
+        left.append(btn_devmgr)
+
         left.append(self._build_audio_panel())
 
         self._btn_df_left = Gtk.Button(label="⇄ Deskflow", tooltip_text=tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"))
