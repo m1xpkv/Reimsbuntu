@@ -30,7 +30,7 @@ sudo chroot "$ROOTFS" /bin/bash -c '
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-    grub-efi-amd64 grub-efi-amd64-bin grub-pc-bin efibootmgr dosfstools parted rsync squashfs-tools network-manager picom dkms linux-headers-generic pciutils usbutils ubuntu-drivers-common
+    grub-efi-amd64 grub-efi-amd64-bin grub-pc-bin efibootmgr dosfstools parted rsync squashfs-tools network-manager picom dkms linux-headers-7.3.0-1007-oem pciutils usbutils ubuntu-drivers-common
 if [ -f /tmp/gigactl.deb ]; then
     dpkg -i /tmp/gigactl.deb || apt-get install -f -y --no-install-recommends || true
     rm -f /tmp/gigactl.deb
@@ -304,7 +304,7 @@ cp -f /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
 chroot "$ROOTFS" apt-get update -qq
 DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem linux-modules-7.3.0-1007-oem
 if ls "$ROOTFS/boot/vmlinuz-7.3."* >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get purge -y 'linux-image-7.0*' 'linux-headers-7.0*' 'linux-modules-7.0*' 'linux-modules-extra-7.0*' || true
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get purge -y 'linux-image-7.0*' 'linux-headers-7.0*' 'linux-modules-7.0*' 'linux-modules-extra-7.0*' 'linux-headers-generic' 'linux-image-generic' || true
     DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get autoremove -y --purge || true
 fi
 chroot "$ROOTFS" apt-get clean
