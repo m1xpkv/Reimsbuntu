@@ -265,13 +265,44 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
 
     def _on_action_clicked(self, _btn):
         rc = find_reims_ctl()
+        repo_url = "https://github.com"
+        target_dir = os.path.expanduser("~/reims-vgpu")
+        rec_file = os.path.expanduser("~/.local/share/reims-ctl/install-record.json")
+
+        # Авто-исправление пути checkout в install-record.json под текущего пользователя ($HOME)
+        if os.path.isfile(rec_file):
+            try:
+                rtxt = open(rec_file, encoding="utf-8").read()
+                ntxt = re.sub(r"/home/[^"/]+/reims-vgpu", target_dir, rtxt)
+                if ntxt != rtxt:
+                    open(rec_file, "w", encoding="utf-8").write(ntxt)
+            except Exception:
+                pass
+
         if self._needs_setup:
             chk_dir = find_checkout_dir()
             if chk_dir and os.path.isfile(os.path.join(chk_dir, "scripts/install-ctl.sh")):
-                self._run_cmd_async(["bash", "-c", f"cd '{chk_dir}' && bash scripts/install-ctl.sh"])
-            elif rc: self._run_cmd_async([rc, "update"])
-        elif self._has_update and rc: self._run_cmd_async([rc, "update"])
-        else: self._check_updates_async()
+                cmd = f"set -e; cd '{chk_dir}'; git pull --ff-only 2>/dev/null || true; yes | bash scripts/install-ctl.sh"
+                self._run_cmd_async(["bash", "-c", cmd])
+            else:
+                cmd = (
+                    f"set -e; echo 'Cloning {repo_url} -> {target_dir}...'; "
+                    f"rm -rf '{target_dir}'; git clone --depth 1 '{repo_url}' '{target_dir}'; "
+                    f"cd '{target_dir}' && yes | bash scripts/install-ctl.sh"
+                )
+                self._run_cmd_async(["bash", "-c", cmd])
+        elif self._has_update and rc:
+            if not os.path.isfile(os.path.join(target_dir, "scripts/install-ctl.sh")):
+                cmd = (
+                    f"set -e; echo 'Initializing {repo_url} -> {target_dir}...'; "
+                    f"rm -rf '{target_dir}'; git clone --depth 1 '{repo_url}' '{target_dir}'; "
+                    f"cd '{target_dir}' && yes | bash scripts/install-ctl.sh"
+                )
+                self._run_cmd_async(["bash", "-c", cmd])
+            else:
+                self._run_cmd_async([rc, "update"])
+        else:
+            self._check_updates_async()
 
     def _on_doctor_clicked(self, _btn):
         rc = find_reims_ctl()
