@@ -138,7 +138,32 @@ class DeviceManagerWindow(Adw.ApplicationWindow):
                 else:
                     self._append_log(T("▶ Обновление списка пакетов apt...", "▶ Updating apt package index..."))
                     subprocess.run(["sudo", "-n", "apt-get", "update", "-qq"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    if subprocess.call(["which", "ubuntu-drivers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    has_nv = any(
+                        open(f"{d}/vendor").read().strip() == "0x10de"
+                        for d in __import__("glob").glob("/sys/bus/pci/devices/*")
+                        if __import__("os").path.exists(f"{d}/vendor")
+                    )
+                    if has_nv:
+                        import re as _re
+                        _out = subprocess.check_output(["apt-cache", "search", "--names-only", "^nvidia-driver-[0-9]+(-open)?$"], stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+                        _found = sorted(
+                            [(int(m.group(2)), 1 if m.group(3) else 0, m.group(1)) for l in _out.splitlines() if (m := _re.match(r"^(nvidia-driver-(\d+)(-open)?)\s+-", l.strip())) and int(m.group(2)) >= 550],
+                            reverse=True
+                        )
+                        _best_nv = _found[0][2] if _found else "nvidia-driver-620-open"
+                        self._append_log(T(f"▶ Установка новейшего драйвера NVIDIA: {_best_nv}...", f"▶ Installing latest NVIDIA driver: {_best_nv}..."))
+                        kver = __import__("os").uname().release
+                        proc = subprocess.Popen(
+                            ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", f"linux-headers-{kver}", "dkms", _best_nv],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                        )
+                        if proc.stdout:
+                            for raw_line in proc.stdout:
+                                s = raw_line.rstrip()
+                                if s:
+                                    self._append_log(s)
+                        proc.wait()
+                    elif subprocess.call(["which", "ubuntu-drivers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                         self._append_log(T("▶ Поиск рекомендуемых драйверов (ubuntu-drivers autoinstall)...", "▶ Installing recommended drivers (ubuntu-drivers autoinstall)..."))
                         proc = subprocess.Popen(
                             ["sudo", "-n", "ubuntu-drivers", "autoinstall"],

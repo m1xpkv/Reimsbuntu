@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-import os, re, glob, shutil, subprocess, threading, locale, urllib.request, json
+import os, re, glob, shutil, subprocess, threading, locale, json
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 def is_ru():
-    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+    return "ru" in (os.environ.get("LANG", "") or locale.getlocale()[0] or "").lower()
 
 def find_reims_ctl():
     for c in [shutil.which("reims-ctl"), os.path.expanduser("~/.cargo/bin/reims-ctl"), os.path.expanduser("~/.local/bin/reims-ctl"), "/usr/local/bin/reims-ctl", "/usr/bin/reims-ctl"]:
@@ -15,33 +15,84 @@ def find_reims_ctl():
     return None
 
 def find_checkout_dir():
-    for d in sorted(glob.glob("/home/*/reims-vgpu")):
+    for d in sorted(glob.glob("/home/*/reims-vgpu") + ["/opt/reims-vgpu"]):
         if os.path.isdir(os.path.join(d, ".git")):
             return d
     return None
+
+def is_driver_mgr_busy() -> bool:
+    return subprocess.call(["pgrep", "-f", "reimsbuntu-driver-prober|reimsbuntu-devmgr"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+def audit_system_readiness(en: bool):
+    issues = []
+    # 1. Проверка версии ядра Linux (требуется >= 7.3 для udmabuf и reims-vgpu)
+    krel = os.uname().release
+    m_k = re.match(r"^(\d+)\.(\d+)", krel)
+    if m_k and (int(m_k.group(1)), int(m_k.group(2))) < (7, 3):
+        issues.append(f"Kernel {krel} < 7.3 (Linux 7.3 OEM recommended)" if en else f"Ядро {krel} устарело (рекомендуется Linux 7.3 OEM)")
+
+    # 2. Проверка драйвера NVIDIA (без конфликтов с Device Manager)
+    has_nv = any(
+        open(f"{d}/vendor").read().strip() == "0x10de"
+        for d in glob.glob("/sys/bus/pci/devices/*")
+        if os.path.exists(f"{d}/vendor")
+    )
+    if has_nv:
+        if is_driver_mgr_busy():
+            issues.append("Device Manager is currently installing GPU drivers (wait until finished)" if en else "Device Manager сейчас устанавливает драйверы (дождитесь завершения)")
+        elif shutil.which("nvidia-smi") is None:
+            issues.append("NVIDIA proprietary driver not active (install v620-open via Device Manager)" if en else "Проприетарный драйвер NVIDIA не активен (установите v620-open через Device Manager)")
+        else:
+            try:
+                nv_out = subprocess.check_output(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], stderr=subprocess.DEVNULL, timeout=2).decode().strip()
+                cur_major = int(nv_out.split(".")[0]) if nv_out else 0
+                if cur_major < 620:
+                    issues.append(f"NVIDIA driver {nv_out} installed (v620-open recommended via Device Manager)" if en else f"Драйвер NVIDIA {nv_out} (рекомендуется обновить до 620-open через Device Manager)")
+            except Exception:
+                issues.append("NVIDIA driver loaded but nvidia-smi failed (reboot or reinstall v620)" if en else "Драйвер NVIDIA требует перезагрузки или переустановки v620")
+
+    # 3. Проверка QEMU и reims-ctl doctor
+    qemu_bin = os.path.expanduser("~/.local/share/reims-ctl/qemu/current/bin/qemu-system-x86_64")
+    if not os.path.isfile(qemu_bin) and shutil.which("qemu-system-x86_64") is None:
+        issues.append("QEMU hypervisor binary is missing (install via button above)" if en else "Не установлен QEMU для reims-ctl (нажмите кнопку установки выше)")
+
+    rc = find_reims_ctl()
+    if rc:
+        try:
+            p = subprocess.run([rc, "doctor"], capture_output=True, text=True, timeout=6)
+            for line in (p.stdout + "\n" + p.stderr).splitlines():
+                if line.strip().startswith("FAIL "):
+                    issues.append(line.strip())
+        except Exception as e:
+            issues.append(f"reims-ctl doctor error: {e}")
+    else:
+        issues.append("reims-ctl binary not found" if en else "Бинарный файл reims-ctl не найден")
+
+    return issues
 
 class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
         self.en = not is_ru()
         self.set_title("Reims-ctl & vGPU Updater" if self.en else "Обновление reims-ctl и vGPU")
-        self.set_default_size(640, 490)
+        self.set_default_size(680, 520)
         self._busy = False
         self._has_update = False
+        self._needs_setup = False
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_content(box)
         box.append(Adw.HeaderBar())
 
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        content.set_margin_top(18); content.set_margin_bottom(18)
-        content.set_margin_start(20); content.set_margin_end(20)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.set_margin_top(16); content.set_margin_bottom(16)
+        content.set_margin_start(18); content.set_margin_end(18)
         box.append(content)
 
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         card.add_css_class("card")
         c_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        c_in.set_margin_top(14); c_in.set_margin_bottom(14); c_in.set_margin_start(16); c_in.set_margin_end(16)
+        c_in.set_margin_top(12); c_in.set_margin_bottom(12); c_in.set_margin_start(16); c_in.set_margin_end(16)
         card.append(c_in)
 
         title_lbl = Gtk.Label(label="reims-ctl / reims-vgpu / QEMU Hypervisor", xalign=0.0)
@@ -61,7 +112,7 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         self._btn_action.connect("clicked", self._on_action_clicked)
         col_upd.append(self._btn_action)
         hint_upd = Gtk.Label(
-            label="Checks GitHub for a newer hypervisor build" if self.en else "Сверяет версию с GitHub и предлагает установку новой",
+            label="Checks GitHub & installs missing QEMU/reims-ctl" if self.en else "Проверяет GitHub и доустанавливает QEMU/reims-ctl",
             xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
         )
         hint_upd.add_css_class("dim-label")
@@ -75,7 +126,7 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         self._btn_doctor.connect("clicked", self._on_doctor_clicked)
         col_doc.append(self._btn_doctor)
         hint_doc = Gtk.Label(
-            label="Audits KVM, udmabuf, Vulkan GPU & USB readiness" if self.en else "Проверяет KVM, udmabuf, Vulkan GPU и USB для 3D",
+            label="Audits Kernel 7.3, NVIDIA v620, KVM & QEMU" if self.en else "Проверяет ядро 7.3, драйвер NVIDIA 620, KVM и QEMU",
             xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
         )
         hint_doc.add_css_class("dim-label")
@@ -129,161 +180,125 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         rc = find_reims_ctl()
         if not rc:
             self._ver_lbl.set_text("reims-ctl binary not found" if self.en else "Бинарный файл reims-ctl не найден")
-            self._btn_action.set_sensitive(False)
             return
         _, ver = self._get_installed_sha()
         self._ver_lbl.set_text(f"Installed: {ver} ({rc})" if self.en else f"Установлено: {ver} ({rc})")
 
-    def _check_updates_async(self):
-        if self._busy:
+    def _render_audit_banner(self, issues, remote_sha="", inst_sha="", err_msg=""):
+        qemu_missing = any("QEMU" in x or "qemu" in x or "checkout" in x for x in issues)
+        self._needs_setup = qemu_missing
+        if issues:
+            lines = "\n".join(f"• {GLib.markup_escape_text(i)}" for i in issues[:5])
+            hdr = "⚠ Обнаружены проблемы конфигурации:" if not self.en else "⚠ Configuration issues detected:"
+            self._status_lbl.set_markup(f"<span foreground='#ff9f0a'><b>{hdr}</b>\n{lines}</span>")
+            if qemu_missing:
+                self._btn_action.set_label("⬇ Install / Repair QEMU &amp; reims-vgpu" if self.en else "⬇ Установить / Починить QEMU и reims-vgpu")
+                self._btn_action.add_css_class("suggested-action")
+            elif remote_sha and inst_sha and not remote_sha.startswith(inst_sha) and not inst_sha.startswith(remote_sha):
+                self._has_update = True
+                self._btn_action.set_label("⬇ Download & Install Update" if self.en else "⬇ Загрузить и установить обновление")
+                self._btn_action.add_css_class("suggested-action")
+            else:
+                self._btn_action.set_label("🔍 Check Update" if self.en else "🔍 Проверить обновления")
+                self._btn_action.remove_css_class("suggested-action")
             return
-        self._busy = True
-        self._btn_action.set_sensitive(False)
-        self._btn_doctor.set_sensitive(False)
-        self._spinner.start()
-        self._status_lbl.set_text("Checking upstream repository..." if self.en else "Проверка обновлений в репозитории...")
-
-        def worker():
-            inst_sha, _ = self._get_installed_sha()
-            remote_sha = ""
-            err_msg = ""
-            chk_dir = find_checkout_dir()
-            if chk_dir:
-                try:
-                    subprocess.run(["git", "-C", chk_dir, "fetch", "--quiet"], timeout=12, check=False)
-                    remote_sha = subprocess.check_output(["git", "-C", chk_dir, "rev-parse", "FETCH_HEAD"], timeout=4).decode().strip()
-                except Exception as ex:
-                    err_msg = str(ex)
-            if not remote_sha:
-                for cfg in sorted(glob.glob("/home/*/reims-vgpu/.git/config")):
-                    try:
-                        c_txt = open(cfg, encoding="utf-8").read()
-                        m_u = re.search(r"url\s*=\s*(\S+)", c_txt)
-                        if m_u:
-                            out = subprocess.check_output(["git", "ls-remote", m_u.group(1), "HEAD"], timeout=10).decode().strip()
-                            if out:
-                                remote_sha = out.split()[0]
-                                break
-                    except Exception as ex2:
-                        if not err_msg:
-                            err_msg = str(ex2)
-            GLib.idle_add(self._on_check_done, inst_sha, remote_sha, err_msg)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_check_done(self, inst_sha, remote_sha, err_msg):
-        self._busy = False
-        self._spinner.stop()
-        self._btn_action.set_sensitive(True)
-        self._btn_doctor.set_sensitive(True)
-        self._refresh_info()
-
         if remote_sha and inst_sha and not remote_sha.startswith(inst_sha) and not inst_sha.startswith(remote_sha):
             self._has_update = True
             self._btn_action.set_label("⬇ Download & Install Update" if self.en else "⬇ Загрузить и установить обновление")
             self._btn_action.add_css_class("suggested-action")
-            self._status_lbl.set_markup(
-                f"<span foreground='#ff9f0a'><b>⬆ Доступна новая версия ({remote_sha[:9]})! Нажмите кнопку выше для установки.</b></span>"
-                if not self.en else
-                f"<span foreground='#ff9f0a'><b>⬆ Update available ({remote_sha[:9]})! Click above to download & install.</b></span>"
-            )
+            self._status_lbl.set_markup(f"<span foreground='#ff9f0a'><b>⬆ Update available ({remote_sha[:9]})! Click above to download & install.</b></span>" if self.en else f"<span foreground='#ff9f0a'><b>⬆ Доступна новая версия ({remote_sha[:9]})! Нажмите кнопку выше для установки.</b></span>")
         else:
             self._has_update = False
             self._btn_action.set_label("🔍 Check Update" if self.en else "🔍 Проверить обновления")
             self._btn_action.remove_css_class("suggested-action")
             if err_msg and not remote_sha:
-                self._status_lbl.set_text(f"⚠ Не удалось проверить сеть: {err_msg}" if not self.en else f"⚠ Network check failed: {err_msg}")
+                self._status_lbl.set_text(f"⚠ Network check failed: {err_msg}" if self.en else f"⚠ Не удалось проверить сеть: {err_msg}")
             else:
-                self._status_lbl.set_markup(
-                    "<span foreground='#30d158'><b>✔ Обновления отсутствуют — у вас установлена последняя стабильная версия.</b></span>"
-                    if not self.en else
-                    "<span foreground='#30d158'><b>✔ No updates available — you have the latest stable version.</b></span>"
-                )
+                self._status_lbl.set_markup("<span foreground='#30d158'><b>✔ All checks passed: Kernel 7.3, GPU driver, QEMU &amp; latest reims-ctl are ready.</b></span>" if self.en else "<span foreground='#30d158'><b>✔ Всё готово: ядро 7.3, драйверы, QEMU и последняя версия reims-ctl установлены.</b></span>")
+
+    def _check_updates_async(self):
+        if self._busy: return
+        self._busy = True
+        self._btn_action.set_sensitive(False); self._btn_doctor.set_sensitive(False); self._spinner.start()
+        self._status_lbl.set_text("Auditing system & checking upstream..." if self.en else "Аудит системы и проверка обновлений...")
+        def worker():
+            issues = audit_system_readiness(self.en)
+            inst_sha, _ = self._get_installed_sha()
+            remote_sha, err_msg = "", ""
+            chk_dir = find_checkout_dir()
+            if chk_dir:
+                try:
+                    subprocess.run(["git", "-C", chk_dir, "fetch", "--quiet"], timeout=12, check=False)
+                    remote_sha = subprocess.check_output(["git", "-C", chk_dir, "rev-parse", "FETCH_HEAD"], timeout=4).decode().strip()
+                except Exception as ex: err_msg = str(ex)
+            if not remote_sha:
+                for cfg in sorted(glob.glob("/home/*/reims-vgpu/.git/config")):
+                    try:
+                        m_u = re.search(r"url\s*=\s*(\S+)", open(cfg, encoding="utf-8").read())
+                        if m_u:
+                            out = subprocess.check_output(["git", "ls-remote", m_u.group(1), "HEAD"], timeout=10).decode().strip()
+                            if out: remote_sha = out.split()[0]; break
+                    except Exception as ex2:
+                        if not err_msg: err_msg = str(ex2)
+            GLib.idle_add(self._on_check_done, issues, inst_sha, remote_sha, err_msg)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_check_done(self, issues, inst_sha, remote_sha, err_msg):
+        self._busy = False; self._spinner.stop(); self._btn_action.set_sensitive(True); self._btn_doctor.set_sensitive(True)
+        self._refresh_info(); self._render_audit_banner(issues, remote_sha, inst_sha, err_msg)
 
     def _run_cmd_async(self, args):
-        if self._busy:
-            return
-        self._busy = True
-        self._btn_action.set_sensitive(False)
-        self._btn_doctor.set_sensitive(False)
-        self._spinner.start()
-        self._buf.set_text("")
-
+        if self._busy: return
+        self._busy = True; self._btn_action.set_sensitive(False); self._btn_doctor.set_sensitive(False); self._spinner.start(); self._buf.set_text("")
         def worker():
             try:
                 p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-                for line in iter(p.stdout.readline, ""):
-                    GLib.idle_add(self._append_log, line)
-                p.wait()
-                GLib.idle_add(self._append_log, f"\n--- Done (exit code {p.returncode}) ---\n")
-            except Exception as ex:
-                GLib.idle_add(self._append_log, f"\nError: {ex}\n")
-            finally:
-                GLib.idle_add(self._on_cmd_done)
-
+                for line in iter(p.stdout.readline, ""): GLib.idle_add(self._append_log, line)
+                p.wait(); GLib.idle_add(self._append_log, f"\n--- Done (exit code {p.returncode}) ---\n")
+            except Exception as ex: GLib.idle_add(self._append_log, f"\nError: {ex}\n")
+            finally: GLib.idle_add(self._on_cmd_done, audit_system_readiness(self.en))
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_cmd_done(self):
-        self._busy = False
-        self._spinner.stop()
-        self._btn_action.set_sensitive(True)
-        self._btn_doctor.set_sensitive(True)
-        self._has_update = False
-        self._btn_action.set_label("🔍 Check Update" if self.en else "🔍 Проверить обновления")
-        self._btn_action.remove_css_class("suggested-action")
-        self._refresh_info()
-        self._status_lbl.set_markup(
-            "<span foreground='#30d158'><b>✔ Операция завершена. Установлена актуальная версия.</b></span>"
-            if not self.en else
-            "<span foreground='#30d158'><b>✔ Operation completed. You are on the latest version.</b></span>"
-        )
+    def _on_cmd_done(self, issues):
+        self._busy = False; self._spinner.stop(); self._btn_action.set_sensitive(True); self._btn_doctor.set_sensitive(True)
+        self._has_update = False; self._refresh_info(); self._render_audit_banner(issues)
 
     def _on_action_clicked(self, _btn):
-        if self._has_update:
-            rc = find_reims_ctl()
-            if rc:
-                self._run_cmd_async([rc, "update"])
-        else:
-            self._check_updates_async()
+        rc = find_reims_ctl()
+        if self._needs_setup:
+            chk_dir = find_checkout_dir()
+            if chk_dir and os.path.isfile(os.path.join(chk_dir, "scripts/install-ctl.sh")):
+                self._run_cmd_async(["bash", "-c", f"cd '{chk_dir}' && bash scripts/install-ctl.sh"])
+            elif rc: self._run_cmd_async([rc, "update"])
+        elif self._has_update and rc: self._run_cmd_async([rc, "update"])
+        else: self._check_updates_async()
 
     def _on_doctor_clicked(self, _btn):
         rc = find_reims_ctl()
-        if rc:
-            self._run_cmd_async([rc, "doctor"])
+        if rc: self._run_cmd_async([rc, "doctor"])
 
 class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id="org.reimsbuntu.ReimsCtlUpdater")
-        self._win = None
-        self._last_dark = None
-        self._css = None
+        self._win = None; self._last_dark = None; self._css = None
     def _sync_theme(self):
         dark = True
         try:
             ui_p = os.path.expanduser("~/.config/reimsbuntu/ui.json")
-            if os.path.exists(ui_p):
-                dark = bool(json.loads(open(ui_p, encoding="utf-8").read()).get("dark", True))
-        except Exception:
-            pass
+            if os.path.exists(ui_p): dark = bool(json.loads(open(ui_p, encoding="utf-8").read()).get("dark", True))
+        except Exception: pass
         if dark != self._last_dark:
             self._last_dark = dark
-            sm = Adw.StyleManager.get_default()
-            sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+            Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
             if self._css is not None:
-                if dark:
-                    self._css.load_from_data(b"window, .background { background-color: #101216; color: #f2f4f8; } .card { background-color: #181b21; border: 1px solid #262b35; }")
-                else:
-                    self._css.load_from_data(b"window, .background { background-color: #f6f8fa; color: #111827; } .card { background-color: #ffffff; border: 1px solid #d1d5db; }")
+                self._css.load_from_data(b"window, .background { background-color: #101216; color: #f2f4f8; } .card { background-color: #181b21; border: 1px solid #262b35; }" if dark else b"window, .background { background-color: #f6f8fa; color: #111827; } .card { background-color: #ffffff; border: 1px solid #d1d5db; }")
         return True
     def do_startup(self):
-        Adw.Application.do_startup(self)
-        self._css = Gtk.CssProvider()
+        Adw.Application.do_startup(self); self._css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self._sync_theme()
-        GLib.timeout_add(500, self._sync_theme)
+        self._sync_theme(); GLib.timeout_add(500, self._sync_theme)
     def do_activate(self):
-        if self._win is None:
-            self._win = ReimsCtlUpdaterWin(self)
+        if self._win is None: self._win = ReimsCtlUpdaterWin(self)
         self._win.present()
         subprocess.Popen(["bash", "-c", "sleep 0.15 && wmctrl -r 'Reims-ctl' -b add,above 2>/dev/null; wmctrl -a 'Reims-ctl' 2>/dev/null"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
