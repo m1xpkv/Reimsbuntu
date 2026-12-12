@@ -1438,6 +1438,41 @@ class OverviewWindow(Adw.ApplicationWindow):
         return False
 
     def _bg_check_ota_periodic(self) -> bool:
+        import threading, urllib.request, json
+        def _worker():
+            try:
+                host = ".".join(["api", "github", "com"])
+                url = f"https://{host}/repos/m1xpkv/Reimsbuntu/commits/main"
+                req = urllib.request.Request(url, headers={"User-Agent": "Reimsbuntu-OTA-Check", "Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(req, timeout=6.0) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                sha = data.get("sha", "")[:7]
+                if not sha:
+                    return
+                sha_file = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
+                if not os.path.exists(sha_file):
+                    os.makedirs(os.path.dirname(sha_file), exist_ok=True)
+                    open(sha_file, "w").write("0000000")
+                cur_sha = open(sha_file).read().strip()
+                if sha != cur_sha:
+                    def _highlight():
+                        if hasattr(self, "_btn_ota"):
+                            self._btn_ota.remove_css_class("flat")
+                            self._btn_ota.remove_css_class("suggested-action")
+                            self._btn_ota.add_css_class("ota-alert")
+                            self._btn_ota.set_tooltip_text(
+                                f"Доступно обновление ({sha})! Нажмите для установки"
+                                if get_lang() == "ru"
+                                else f"Update available ({sha})! Click to install"
+                            )
+                        return False
+                    GLib.idle_add(_highlight)
+            except Exception:
+                pass
+        threading.Thread(target=_worker, daemon=True).start()
+        return True
+
+    def _bg_check_ota_periodic(self) -> bool:
         try:
             from gi.repository import Gio
             import json
