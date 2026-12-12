@@ -159,10 +159,10 @@ class CompactIconTray(Gtk.Window):
                                     break
                         except Exception:
                             pass
-                    net_lbl = f"📶 {ssid[:12]}" if ssid else "📶 Wi-Fi"
+                    net_lbl = "📶"
                     net_tip = f"Wi-Fi подключён ({iface}): {ssid or 'Active'}" if _is_ru() else f"Wi-Fi connected ({iface}): {ssid or 'Active'}"
                 else:
-                    net_lbl = "🌐 ETH"
+                    net_lbl = "🌐"
                     net_tip = f"Сеть подключена ({iface})" if _is_ru() else f"Ethernet connected ({iface})"
         except Exception:
             pass
