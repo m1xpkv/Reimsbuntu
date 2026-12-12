@@ -195,7 +195,7 @@ class ReimsbuntuApp(Adw.Application):
                 padding: 4px 10px;
             }}
             headerbar windowcontrols {{
-                spacing: 8px;
+                
                 margin-left: 2px;
             }}
             headerbar windowcontrols button {{

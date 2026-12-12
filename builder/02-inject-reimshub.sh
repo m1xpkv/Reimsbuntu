@@ -351,3 +351,10 @@ echo 'DPkg::Post-Invoke { "/usr/local/bin/reimsbuntu-sync-deskflow-ver || true";
 # Вшиваем лаунчер/автоустановщик диспетчера задач Resources (нулевая фоновая нагрузка)
 cp -f "$SRC_DIR/bin/reimsbuntu-taskmgr" "$ROOTFS/usr/local/bin/reimsbuntu-taskmgr"
 chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-taskmgr"
+
+# Независимый аварийный док отката Shell и авто-бекап перед OTA-обновлением
+cp -f "$SRC_DIR/bin/reimsbuntu-ota-backup" "$ROOTFS/usr/local/bin/reimsbuntu-ota-backup"
+cp -f "$SRC_DIR/bin/reimsbuntu-failsafe-dock" "$ROOTFS/usr/local/bin/reimsbuntu-failsafe-dock"
+chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-ota-backup" "$ROOTFS/usr/local/bin/reimsbuntu-failsafe-dock"
+echo '%sudo ALL=(ALL) NOPASSWD: /usr/local/bin/reimsbuntu-ota-backup' > "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"
+chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"

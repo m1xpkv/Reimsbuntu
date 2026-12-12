@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+sudo -n /usr/local/bin/reimsbuntu-ota-backup save >/dev/null 2>&1 || true
 import json, os, py_compile, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 
 REPO_API = "https://github.com"

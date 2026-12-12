@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+import os, subprocess, locale
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+
+def is_ru():
+    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+
+class FailsafeDock(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        ru = is_ru()
+        self.set_title("ReimsbuntuFailsafeDock")
+        self.set_decorated(False)
+        self.set_resizable(False)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.add_css_class("failsafe-dock")
+        box.set_margin_top(8); box.set_margin_bottom(8)
+        box.set_margin_start(12); box.set_margin_end(12)
+
+        btn_rb = Gtk.Button(label="⏪ Откат Shell" if ru else "⏪ Rollback Shell")
+        btn_rb.set_tooltip_text("Восстановить предыдущую рабочую версию оболочки из бекапа" if ru else "Restore previous working Shell from backup")
+        btn_rb.add_css_class("fs-btn")
+        btn_rb.connect("clicked", self._on_rollback)
+        box.append(btn_rb)
+
+        btn_br = Gtk.Button(label="🌐 Браузер" if ru else "🌐 Browser")
+        btn_br.add_css_class("fs-btn")
+        btn_br.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "for b in chromium chromium-browser google-chrome firefox; do command -v $b >/dev/null 2>&1 && setsid $b >/dev/null 2>&1 & break; done"]))
+        box.append(btn_br)
+
+        btn_tm = Gtk.Button(label="💻 Консоль" if ru else "💻 Terminal")
+        btn_tm.add_css_class("fs-btn")
+        btn_tm.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "for t in qterminal lxterminal xfce4-terminal x-terminal-emulator xterm; do command -v $t >/dev/null 2>&1 && setsid $t >/dev/null 2>&1 & break; done"]))
+        box.append(btn_tm)
+
+        self.set_content(box)
+        GLib.timeout_add(400, self._pin_to_desktop)
+
+    def _pin_to_desktop(self):
+        subprocess.Popen([
+            "bash", "-c",
+            "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,below,sticky,skip_taskbar,skip_pager 2>/dev/null; "
+            "H=$(xrandr 2>/dev/null | awk '/\\*/{split($1,a,\"x\"); print a[2]; exit}'); "
+            "[ -n \"$H\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,24,$((H-110)),-1,-1 2>/dev/null || true"
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return False
+
+    def _on_rollback(self, btn):
+        btn.set_sensitive(False)
+        subprocess.Popen(["bash", "-c", "sudo -n /usr/local/bin/reimsbuntu-ota-backup restore || pkexec /usr/local/bin/reimsbuntu-ota-backup restore"])
+        GLib.timeout_add(2000, lambda: (btn.set_sensitive(True), False)[1])
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reimsbuntu.FailsafeDock")
+        self._win = None
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+            window, .background { background-color: rgba(14, 17, 23, 0.42); border-radius: 14px; }
+            .failsafe-dock { background-color: rgba(18, 22, 30, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; }
+            button.fs-btn { background: rgba(255, 255, 255, 0.08); color: rgba(240, 244, 250, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+            button.fs-btn:hover { background: rgba(59, 130, 246, 0.35); border-color: rgba(96, 165, 250, 0.6); }
+        """)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    def do_activate(self):
+        if self._win is None:
+            self._win = FailsafeDock(self)
+        self._win.present()
+
+if __name__ == "__main__":
+    App().run([])

@@ -731,7 +731,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         ram_row.append(Gtk.Label(label="Memory:" if en else "Память:", xalign=0.0, hexpand=True))
         self._ram_options = [f"{i}G" for i in range(1, 65)]
         _dd_css = Gtk.CssProvider()
-        _dd_css.load_from_data(b"dropdown popover contents scrolledwindow { min-height: 180px; max-height: 240px; }")
+        _dd_css.load_from_data(b"dropdown popover contents scrolledwindow { min-height: 180px;  }")
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _dd_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
         self._dd_ram = Gtk.DropDown.new_from_strings(self._ram_options)
         self._dd_ram.set_selected(self._ram_options.index("13G"))
