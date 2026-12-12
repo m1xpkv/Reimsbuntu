@@ -1174,11 +1174,12 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._is_vm_paused = paused
 
         try:
-            txt = open(os.path.expanduser("~/.local/share/reims-ctl/vms/tahoe/vm.toml")).read()
+            cur_vm = self._selected_vm_name() if hasattr(self, "_dd_vm") else "tahoe"
+            txt = open(os.path.expanduser(f"~/.local/share/reims-ctl/vms/{cur_vm}/vm.toml")).read()
             m = re.search(r"^memory_mib\s*=\s*(\d+)", txt, re.M)
-            mem_gb = str(int(m.group(1)) // 1024) if m else "?"
+            mem_gb = str(int(m.group(1)) // 1024) if m else self._ram_options[self._dd_ram.get_selected()].rstrip("G")
         except Exception:
-            mem_gb = "?"
+            mem_gb = self._ram_options[self._dd_ram.get_selected()].rstrip("G") if hasattr(self, "_dd_ram") else "?"
 
         busy_srv = getattr(self, "_services_updating", False)
         for w in (self._dd_vm, self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
@@ -2253,6 +2254,27 @@ class OverviewWindow(Adw.ApplicationWindow):
             "--audio", au_b,
         ]
         subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
+            if os.path.exists(toml_p):
+                mib = int(mem_s.rstrip("G")) * 1024
+                t_lines = open(toml_p, encoding="utf-8").read().splitlines()
+                new_lines = []
+                has_mem = False
+                for ln in t_lines:
+                    st = ln.strip()
+                    if st.startswith("memory_mib"):
+                        new_lines.append(f"memory_mib = {mib}")
+                        has_mem = True
+                    elif st.startswith("cpus"):
+                        new_lines.append(f"cpus = {int(cpu_s)}")
+                    else:
+                        new_lines.append(ln)
+                if not has_mem:
+                    new_lines.append(f"memory_mib = {mib}")
+                open(toml_p, "w", encoding="utf-8").write("\n".join(new_lines) + "\n")
+        except Exception:
+            pass
         self._refresh_side_ui()
 
     def _on_vm_start_configured(self, _btn) -> None:
