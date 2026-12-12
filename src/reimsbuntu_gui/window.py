@@ -1429,8 +1429,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._btn_ota.set_tooltip_text(tr("Проверить обновления системы (OTA GitHub)"))
             subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"])
         self._btn_ota.connect("clicked", _on_ota_click)
-        GLib.timeout_add_seconds(5, self._bg_check_ota_once)
-        GLib.timeout_add_seconds(180, self._bg_check_ota_periodic)
+        GLib.timeout_add_seconds(3, self._bg_check_ota_once)
+        GLib.timeout_add_seconds(5400, self._bg_check_ota_periodic)
         return self._btn_ota
 
 
@@ -1509,7 +1509,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 sha_file = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
                 if not os.path.exists(sha_file):
                     os.makedirs(os.path.dirname(sha_file), exist_ok=True)
-                    open(sha_file, "w").write("0000000")
+                    open(sha_file, "w").write(sha)
                 cur_sha = open(sha_file).read().strip()
                 if sha != cur_sha:
                     def _highlight():
@@ -1884,7 +1884,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
         left.append(self._btn_devmgr)
         GLib.timeout_add_seconds(3, self._bg_check_devmgr_once)
-        GLib.timeout_add_seconds(60, self._bg_check_devmgr_periodic)
+        GLib.timeout_add_seconds(5400, self._bg_check_devmgr_periodic)
 
         left.append(self._build_audio_panel())
 
