@@ -793,6 +793,12 @@ class OverviewWindow(Adw.ApplicationWindow):
         drv_hdr.add_css_class("heading")
         side.append(drv_hdr)
 
+        def _add_hint(t_en: str, t_ru: str):
+            hl = Gtk.Label(label=(t_en if en else t_ru), xalign=0.0, wrap=True)
+            hl.add_css_class("dim-label")
+            hl.add_css_class("caption")
+            side.append(hl)
+
         disk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disk_row.append(Gtk.Label(label="Disk:" if en else "Диск:", xalign=0.0, hexpand=True))
         self._disk_options = ["nvme", "virtio", "ahci"]
@@ -800,6 +806,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_disk.connect("notify::selected", self._on_vm_param_changed)
         disk_row.append(self._dd_disk)
         side.append(disk_row)
+        _add_hint("Controller: nvme (compat), virtio (fast), ahci (SATA)", "Контроллер: nvme (совм.), virtio (быстрый), ahci (SATA)")
 
         aud_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         aud_row.append(Gtk.Label(label="Audio drv:" if en else "Аудио drv:", xalign=0.0, hexpand=True))
@@ -808,6 +815,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_aud_drv.connect("notify::selected", self._on_vm_param_changed)
         aud_row.append(self._dd_aud_drv)
         side.append(aud_row)
+        _add_hint("Host audio backend (pipewire recommended)", "Звуковой бэкенд хоста (рекомендуется pipewire)")
 
         disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disp_row.append(Gtk.Label(label="Displays:" if en else "Экраны:", xalign=0.0, hexpand=True))
@@ -816,6 +824,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_displays.connect("notify::selected", self._on_vm_param_changed)
         disp_row.append(self._dd_displays)
         side.append(disp_row)
+        _add_hint("3D-accelerated macOS windows (1 to 4)", "Окна-мониторы macOS с 3D-ускорением (1–4)")
 
         usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
@@ -824,6 +833,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_usb_ref.connect("clicked", lambda _b: self._rebuild_usb_list())
         usb_hdr_row.append(btn_usb_ref)
         side.append(usb_hdr_row)
+        _add_hint("Live passthrough to macOS (mouse & BT protected)", "Прямой проброс в macOS на лету (мышь и BT защищены)")
 
         self._usb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         side.append(self._usb_box)
