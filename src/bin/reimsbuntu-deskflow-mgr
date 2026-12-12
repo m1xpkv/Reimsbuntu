@@ -230,7 +230,7 @@ class DeskflowMgrWin(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_install_done(self):
-        _write_no_update_cfg(self._remote_ver or '1.27.0.0')
+        _write_no_update_cfg(get_local_ver() or '1.27.0.0')
         self._busy = False
         self._spinner.stop()
         self._btn_launch.set_sensitive(True)
