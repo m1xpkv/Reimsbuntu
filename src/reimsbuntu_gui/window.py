@@ -787,6 +787,47 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_reims_upd.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"]))
         side.append(self._btn_reims_upd)
 
+        side.append(Gtk.Separator())
+
+        drv_hdr = Gtk.Label(label="Drivers & Passthrough" if en else "Драйверы и проброс", xalign=0.0)
+        drv_hdr.add_css_class("heading")
+        side.append(drv_hdr)
+
+        disk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        disk_row.append(Gtk.Label(label="Disk:" if en else "Диск:", xalign=0.0, hexpand=True))
+        self._disk_options = ["nvme", "virtio", "ahci"]
+        self._dd_disk = Gtk.DropDown.new_from_strings(self._disk_options)
+        self._dd_disk.connect("notify::selected", self._on_vm_param_changed)
+        disk_row.append(self._dd_disk)
+        side.append(disk_row)
+
+        aud_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        aud_row.append(Gtk.Label(label="Audio drv:" if en else "Аудио drv:", xalign=0.0, hexpand=True))
+        self._aud_options = ["pipewire", "pa", "alsa", "auto"]
+        self._dd_aud_drv = Gtk.DropDown.new_from_strings(self._aud_options)
+        self._dd_aud_drv.connect("notify::selected", self._on_vm_param_changed)
+        aud_row.append(self._dd_aud_drv)
+        side.append(aud_row)
+
+        disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        disp_row.append(Gtk.Label(label="Displays:" if en else "Экраны:", xalign=0.0, hexpand=True))
+        self._disp_options = ["1", "2", "3", "4"]
+        self._dd_displays = Gtk.DropDown.new_from_strings(self._disp_options)
+        self._dd_displays.connect("notify::selected", self._on_vm_param_changed)
+        disp_row.append(self._dd_displays)
+        side.append(disp_row)
+
+        usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
+        btn_usb_ref = Gtk.Button(label="↻", tooltip_text=tr("Обновить список USB-устройств"))
+        btn_usb_ref.add_css_class("flat")
+        btn_usb_ref.connect("clicked", lambda _b: self._rebuild_usb_list())
+        usb_hdr_row.append(btn_usb_ref)
+        side.append(usb_hdr_row)
+
+        self._usb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        side.append(self._usb_box)
+
         self._is_vm_paused = False
         self._was_vm_running = False
         self._sync_disp = False
@@ -2264,11 +2305,21 @@ class OverviewWindow(Adw.ApplicationWindow):
             if m_au:
                 self._chk_audio.set_active(m_au.group(1) == "true")
             if hasattr(self, "_chk_capture"):
-                self._chk_capture.set_active("capture_input = true" in raw)
+                self._chk_capture.set_active(bool(re.search(r"capture\s*=\s*true", raw)))
+            m_dc = re.search(r'disk_controller\s*=\s*"([^"]+)"', raw)
+            if m_dc and hasattr(self, "_dd_disk") and m_dc.group(1) in self._disk_options:
+                self._dd_disk.set_selected(self._disk_options.index(m_dc.group(1)))
+            m_ab = re.search(r'backend\s*=\s*"([^"]+)"', raw)
+            if m_ab and hasattr(self, "_dd_aud_drv") and m_ab.group(1) in self._aud_options:
+                self._dd_aud_drv.set_selected(self._aud_options.index(m_ab.group(1)))
+            m_dp = re.search(r'displays\s*=\s*(\d+)', raw)
+            if m_dp and hasattr(self, "_dd_displays") and m_dp.group(1) in self._disp_options:
+                self._dd_displays.set_selected(self._disp_options.index(m_dp.group(1)))
         except Exception:
             pass
         finally:
             self._sync_disp = False
+        self._rebuild_usb_list()
 
     def _on_vm_selected(self, _dd, _pspec) -> None:
         self._load_selected_vm_cfg()
@@ -2293,8 +2344,14 @@ class OverviewWindow(Adw.ApplicationWindow):
             "--resolution", res_s,
             "--borderless", fs_b,
             "--audio", au_b,
-            "--capture-input", cap_b,
+            "--capture", cap_b,
         ]
+        if hasattr(self, "_dd_disk"):
+            cmd.extend(["--disk-controller", self._disk_options[self._dd_disk.get_selected()]])
+        if hasattr(self, "_dd_aud_drv"):
+            cmd.extend(["--audio-backend", self._aud_options[self._dd_aud_drv.get_selected()]])
+        if hasattr(self, "_dd_displays"):
+            cmd.extend(["--displays", self._disp_options[self._dd_displays.get_selected()]])
         subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
