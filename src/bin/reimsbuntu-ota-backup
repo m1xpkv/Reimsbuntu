@@ -3,25 +3,33 @@ set -e
 BK_DIR="/var/backups/reimsbuntu-ota/latest"
 case "$1" in
   save)
-    sudo mkdir -p "$BK_DIR/reimsbuntu_gui" "$BK_DIR/bin"
-    sudo rsync -a --delete --exclude="__pycache__" /usr/lib/reimsbuntu/reimsbuntu_gui/ "$BK_DIR/reimsbuntu_gui/"
-    sudo rsync -a --delete /usr/local/bin/reimsbuntu-* "$BK_DIR/bin/" 2>/dev/null || true
-    [ -f ~/.config/reimsbuntu/last_ota_sha ] && sudo cp -f ~/.config/reimsbuntu/last_ota_sha "$BK_DIR/last_ota_sha"
-    echo "✔ Бекап Shell сохранён в $BK_DIR"
+    # Проверяем синтаксис всех файлов проекта перед перезаписью бекапа, чтобы не затереть рабочий снапшот сломанным кодом
+    python3 -m py_compile /usr/lib/reimsbuntu/reimsbuntu_gui/*.py /usr/local/bin/reimsbuntu-* 2>/dev/null || exit 0
+    mkdir -p "$BK_DIR/reimsbuntu_gui" "$BK_DIR/bin"
+    rsync -a --delete --exclude="__pycache__" /usr/lib/reimsbuntu/reimsbuntu_gui/ "$BK_DIR/reimsbuntu_gui/"
+    rsync -a --delete /usr/local/bin/reimsbuntu-* "$BK_DIR/bin/" 2>/dev/null || true
+    for h in /home/*/.config/reimsbuntu/last_ota_sha; do
+      [ -f "$h" ] && cp -f "$h" "$BK_DIR/last_ota_sha" && break
+    done
     ;;
   restore)
     if [ ! -d "$BK_DIR/reimsbuntu_gui" ]; then
       echo "⚠ Бекап ещё не создан!"
       exit 1
     fi
-    sudo rsync -a --delete --exclude="__pycache__" "$BK_DIR/reimsbuntu_gui/" /usr/lib/reimsbuntu/reimsbuntu_gui/
-    sudo rsync -a "$BK_DIR/bin/" /usr/local/bin/ 2>/dev/null || true
-    [ -f "$BK_DIR/last_ota_sha" ] && cp -f "$BK_DIR/last_ota_sha" ~/.config/reimsbuntu/last_ota_sha
-    sudo rm -rf /usr/lib/reimsbuntu/reimsbuntu_gui/__pycache__
+    systemctl stop reimsbuntu-autobackup.path 2>/dev/null || true
+    rsync -a --delete --exclude="__pycache__" "$BK_DIR/reimsbuntu_gui/" /usr/lib/reimsbuntu/reimsbuntu_gui/
+    rsync -a "$BK_DIR/bin/" /usr/local/bin/ 2>/dev/null || true
+    for h in /home/*/.config/reimsbuntu; do
+      [ -d "$h" ] && [ -f "$BK_DIR/last_ota_sha" ] && cp -f "$BK_DIR/last_ota_sha" "$h/last_ota_sha"
+    done
+    rm -rf /usr/lib/reimsbuntu/reimsbuntu_gui/__pycache__
+    systemctl start reimsbuntu-autobackup.path 2>/dev/null || true
     pkill -9 -f "/usr/bin/reimsbuntu-gui" 2>/dev/null || true
     sleep 0.3
-    GTK_A11Y=none setsid /usr/bin/reimsbuntu-gui >/dev/null 2>&1 &
-    echo "✔ Shell откачен из бекапа и перезапущен!"
+    for u in $(who | awk '{print $1}' | sort -u); do
+      su - "$u" -c "DISPLAY=:0 GTK_A11Y=none setsid /usr/bin/reimsbuntu-gui >/dev/null 2>&1 &" || true
+    done
     ;;
   *)
     echo "Usage: $0 {save|restore}"
