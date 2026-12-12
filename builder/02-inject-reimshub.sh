@@ -358,27 +358,3 @@ cp -f "$SRC_DIR/bin/reimsbuntu-failsafe-dock" "$ROOTFS/usr/local/bin/reimsbuntu-
 chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-ota-backup" "$ROOTFS/usr/local/bin/reimsbuntu-failsafe-dock"
 echo '%sudo ALL=(ALL) NOPASSWD: /usr/local/bin/reimsbuntu-ota-backup' > "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"
 chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-ota-backup"
-
-# Автоматический снапшот-бекап при любом изменении кода проекта (systemd.path)
-cat << 'PATH_BK' > "$ROOTFS/etc/systemd/system/reimsbuntu-autobackup.path"
-[Unit]
-Description=Watch Reimsbuntu code changes for automatic backup overwrite
-
-[Path]
-PathModified=/usr/lib/reimsbuntu/reimsbuntu_gui
-PathModified=/usr/local/bin
-TriggerLimitIntervalSec=1s
-TriggerLimitBurst=1
-
-[Install]
-WantedBy=multi-user.target
-PATH_BK
-cat << 'SVC_BK' > "$ROOTFS/etc/systemd/system/reimsbuntu-autobackup.service"
-[Unit]
-Description=Save Reimsbuntu Snapshot Backup on Code Change
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/reimsbuntu-ota-backup save
-SVC_BK
-chroot "$ROOTFS" systemctl enable reimsbuntu-autobackup.path 2>/dev/null || true
