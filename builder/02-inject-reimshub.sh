@@ -316,3 +316,11 @@ cat << 'SUDO_TB' > "$ROOTFS/etc/sudoers.d/reimsbuntu-turbo"
 %sudo ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/devices/system/cpu/intel_pstate/no_turbo, /usr/bin/tee /sys/devices/system/cpu/cpufreq/boost, /usr/bin/tee /sys/devices/system/cpu/cpufreq/policy*/boost, /usr/bin/systemctl start throttled, /usr/bin/systemctl stop throttled, /usr/bin/systemctl restart throttled
 SUDO_TB
 chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-turbo"
+
+# Разрешаем сброс захвата ввода (XF86Ungrab) для оконного режима reims-vgpu
+mkdir -p "$ROOTFS/etc/X11/xorg.conf.d"
+cat << 'XORG_UNGRAB' > "$ROOTFS/etc/X11/xorg.conf.d/10-reims-ungrab.conf"
+Section "ServerFlags"
+    Option "AllowDeactivateGrabs" "true"
+EndSection
+XORG_UNGRAB

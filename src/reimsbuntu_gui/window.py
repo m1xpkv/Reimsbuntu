@@ -1068,10 +1068,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._toasts.add_toast(Adw.Toast(title=tr("Tahoe снята с паузы") if self._is_vm_paused else tr("Tahoe на паузе (CPU/GPU = 0)"), timeout=2))
         GLib.timeout_add(300, self._refresh_side_ui)
 
+    def _ungrab_vm_window(self):
+        subprocess.Popen(["bash", "-c", "xdotool key XF86Ungrab 2>/dev/null || true; wmctrl -a Reimsbuntu 2>/dev/null || true"])
+
     def _on_tahoe_stop(self, _btn):
         cmd = 'PID=$(pgrep -f "/bin/[q]emu-system-x86_64"); [ -n "$PID" ] && kill -CONT $PID 2>/dev/null && kill -9 $PID 2>/dev/null; pkill -9 -f "[r]eims-ctl start tahoe" 2>/dev/null'
         subprocess.Popen(["bash", "-c", cmd])
-        self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
+        self._ungrab_vm_window(); self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
         self._toasts.add_toast(Adw.Toast(title=tr("macOS VM остановлена"), timeout=2))
         GLib.timeout_add(300, self._refresh_side_ui)
 
@@ -1190,7 +1193,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             if subprocess.call(["pgrep", "-f", "chromium"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 _add_pill("🌐 Web", tr("Chromium запущен (нажать чтобы открыть)"), "for b in chromium chromium-browser google-chrome firefox; do command -v $b >/dev/null 2>&1 && setsid $b https://google.com >/dev/null 2>&1 & break; done")
         if getattr(self, "_was_vm_running", False) and not running:
-            self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
+            self._ungrab_vm_window(); self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
         self._was_vm_running = running
         self._is_vm_paused = paused
 
