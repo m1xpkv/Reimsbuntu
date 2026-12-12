@@ -18,12 +18,12 @@ class FailsafeDock(Adw.ApplicationWindow):
         self.set_focusable(False)
         self.set_can_focus(False)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         box.add_css_class("failsafe-dock")
-        box.set_margin_top(4); box.set_margin_bottom(4)
-        box.set_margin_start(6); box.set_margin_end(6)
+        box.set_margin_top(6); box.set_margin_bottom(6)
+        box.set_margin_start(8); box.set_margin_end(8)
 
-        btn_rb = Gtk.Button(label="⏪ Откат" if ru else "⏪ Rollback")
+        btn_rb = Gtk.Button(label="⏪ Откат Shell" if ru else "⏪ Rollback Shell")
         btn_rb.add_css_class("fs-btn")
         btn_rb.connect("clicked", self._on_rollback)
         box.append(btn_rb)
@@ -39,27 +39,32 @@ class FailsafeDock(Adw.ApplicationWindow):
         box.append(btn_tm)
 
         self.set_content(box)
-        GLib.timeout_add(150, self._position_dock)
-        GLib.timeout_add(3000, self._position_dock)
+        GLib.timeout_add(150, self._watch_shell)
+        GLib.timeout_add(1000, self._watch_shell)
 
-    def _position_dock(self):
-        inst_on = (
+    def _watch_shell(self):
+        inst_or_live = (
             os.path.exists("/run/live/medium/live/filesystem.squashfs")
             or os.path.exists("/cdrom/live/filesystem.squashfs")
             or subprocess.call(["pgrep", "-f", "reimsbuntu-installer|Reimsbuntu-Installer"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
         )
-        if inst_on:
+        shell_alive = subprocess.call(["pgrep", "-f", "/usr/bin/reimsbuntu-gui"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+        if inst_or_live or shell_alive:
             if self.get_visible():
                 self.hide()
             return True
+
         if not self.get_visible():
             self.show()
+            self.present()
+
         subprocess.Popen([
             "bash", "-c",
             "wmctrl -r 'ReimsbuntuFailsafeDock' -b remove,below 2>/dev/null; "
-            "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,above,sticky,skip_taskbar,skip_pager 2>/dev/null; "
+            "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,above,sticky 2>/dev/null; "
             "RES=$(xrandr 2>/dev/null | awk '/\\*/{print $1; exit}'); W=${RES%x*}; H=${RES#*x}; "
-            "[ -n \"$W\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,$((W-245)),$((H-44)),-1,-1 2>/dev/null || true"
+            "[ -n \"$W\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,$(((W-290)/2)),$(((H-46)/2)),-1,-1 2>/dev/null || true"
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
 
@@ -77,10 +82,10 @@ class App(Adw.Application):
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         css = Gtk.CssProvider()
         css.load_from_data(b"""
-            window, .background { background-color: rgba(14, 17, 23, 0.55); border-radius: 10px; }
-            .failsafe-dock { background-color: rgba(18, 22, 30, 0.65); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; }
-            button.fs-btn { background: rgba(255, 255, 255, 0.08); color: #f1f5f9; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 7px; padding: 3px 8px; min-height: 22px; font-size: 11px; font-weight: 600; }
-            button.fs-btn:hover { background: rgba(59, 130, 246, 0.45); }
+            window, .background { background-color: rgba(14, 17, 23, 0.88); border-radius: 12px; }
+            .failsafe-dock { background-color: rgba(18, 22, 30, 0.92); border: 1px solid rgba(255, 159, 10, 0.45); border-radius: 12px; }
+            button.fs-btn { background: rgba(255, 255, 255, 0.10); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 5px 11px; min-height: 28px; font-size: 12px; font-weight: 600; }
+            button.fs-btn:hover { background: rgba(59, 130, 246, 0.50); }
         """)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     def do_activate(self):
