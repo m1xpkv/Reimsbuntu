@@ -1036,12 +1036,30 @@ class OverviewWindow(Adw.ApplicationWindow):
         subprocess.Popen(["bash", "-c", "killall deskflow deskflow-core 2>/dev/null; sleep 0.3; nohup deskflow --minimized >/dev/null 2>&1 &"])
         self._toasts.add_toast(Adw.Toast(title=tr("Клиент Deskflow перезапущен в трей"), timeout=2))
 
+    def _launch_reims_vm_with_deps(self, vm_name: str, gb: int) -> None:
+        rbin = self._reims_bin()
+        start_cmd = f'(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid {rbin} start {vm_name} >/tmp/reims-vm.log 2>&1 &'
+        has_spice = subprocess.call(['bash', '-c', 'ldconfig -p | grep -q libspice-server.so.1']) == 0
+        has_udev = os.path.exists('/etc/udev/rules.d/70-reims-ctl-usb.rules')
+        if has_spice and has_udev:
+            subprocess.Popen(['bash', '-c', start_cmd])
+            self._toasts.add_toast(Adw.Toast(title=f'Starting {vm_name} ({gb} GB)...' if get_lang() == 'en' else f'Запуск {vm_name} ({gb} ГБ)...', timeout=3))
+            GLib.timeout_add(800, self._refresh_side_ui)
+            return
+        self._toasts.add_toast(Adw.Toast(title=tr('Установка зависимостей QEMU (libspice-server1) перед запуском ВМ...'), timeout=4))
+        setup_sh = (
+            'echo "=== Подготовка зависимостей QEMU / reims-ctl ==="; '
+            'sudo apt-get update && sudo apt-get install -y libspice-server1; '
+            'echo \'SUBSYSTEM=="usb", MODE="0666"\' | sudo tee /etc/udev/rules.d/70-reims-ctl-usb.rules >/dev/null; '
+            'sudo udevadm control --reload-rules 2>/dev/null || true; '
+            'echo "=== Зависимости готовы! Запуск ВМ... ==="; '
+            f'{start_cmd} sleep 2'
+        )
+        subprocess.Popen(['qterminal', '-e', 'bash', '-c', setup_sh])
+        GLib.timeout_add(3000, self._refresh_side_ui)
+
     def _on_tahoe_run(self, _b, gb):
-        vm_name = self._selected_vm_name()
-        run_cmd = f"(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid {self._reims_bin()} start {vm_name} >/tmp/reims-vm.log 2>&1 &"
-        subprocess.Popen(["bash", "-c", run_cmd])
-        self._toasts.add_toast(Adw.Toast(title=f"Starting {vm_name} ({gb} GB)..." if get_lang() == "en" else f"Запуск {vm_name} ({gb} ГБ)...", timeout=3))
-        GLib.timeout_add(800, self._refresh_side_ui)
+        self._launch_reims_vm_with_deps(self._selected_vm_name(), gb)
 
     def _on_tahoe_pause(self, _btn):
         sig = "-CONT" if self._is_vm_paused else "-STOP"
@@ -2294,7 +2312,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         if vm == "tahoe":
             self._on_tahoe_run(None, gb)
         else:
-            subprocess.Popen(["bash", "-c", f"setsid {self._reims_bin()} start {vm} >/tmp/reims-vm.log 2>&1 &"])
+            self._launch_reims_vm_with_deps(vm, gb)
             en = get_lang() == "en"
             self._toasts.add_toast(Adw.Toast(title=f"Starting {vm} ({mem_s})..." if en else f"Запуск {vm} ({mem_s})...", timeout=3))
 
