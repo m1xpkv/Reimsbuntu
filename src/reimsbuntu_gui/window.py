@@ -2460,7 +2460,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         def _worker():
             fails = []
-            rc = self._reims_bin()
+            rc = shutil.which("reims-ctl") or "/usr/local/bin/reims-ctl"
             if not rc or not os.path.exists(rc):
                 fails.append("reims-ctl binary missing")
             else:
