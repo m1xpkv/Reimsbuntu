@@ -1163,7 +1163,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         running, paused = bool(st), ("T" in st)
         if hasattr(self, "_tray_box"):
             self._tray_box.set_visible(False)
-            return
             child = self._tray_box.get_first_child()
             while child:
                 nxt = child.get_next_sibling()

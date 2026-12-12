@@ -192,7 +192,7 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
             hdr = "⚠ Обнаружены проблемы конфигурации:" if not self.en else "⚠ Configuration issues detected:"
             self._status_lbl.set_markup(f"<span foreground='#ff9f0a'><b>{hdr}</b>\n{lines}</span>")
             if qemu_missing:
-                self._btn_action.set_label("⬇ Install / Repair QEMU &amp; reims-vgpu" if self.en else "⬇ Установить / Починить QEMU и reims-vgpu")
+                self._btn_action.set_label("⬇ Install / Repair QEMU & reims-vgpu" if self.en else "⬇ Установить / Починить QEMU и reims-vgpu")
                 self._btn_action.add_css_class("suggested-action")
             elif remote_sha and inst_sha and not remote_sha.startswith(inst_sha) and not inst_sha.startswith(remote_sha):
                 self._has_update = True
