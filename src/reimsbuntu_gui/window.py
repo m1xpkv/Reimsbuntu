@@ -1230,7 +1230,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
 
             if os.path.exists("/tmp/tgpu.active"):
-                _add_pill("⚡ TGPU", tr("RTX 3050 зафиксирована на макс. частотах"))
+                _add_pill("⚡ TGPU", (f"{self._detect_gpu_name()} locked at max clocks (P0)" if get_lang() == "en" else f"{self._detect_gpu_name()} зафиксирована на макс. частотах"))
 
             if subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 _add_pill("📊 HUD", tr("Угловой оверлей активен"))
@@ -2577,9 +2577,33 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _is_tgpu_enabled(self) -> bool:
         return os.path.exists("/tmp/tgpu.active")
 
+    def _detect_gpu_name(self) -> str:
+        if hasattr(self, "_cached_gpu_name"):
+            return self._cached_gpu_name
+        name = "GPU"
+        try:
+            out = subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], stderr=subprocess.DEVNULL, timeout=1.5).decode().strip().splitlines()
+            if out and out[0].strip():
+                name = out[0].strip().replace("NVIDIA GeForce ", "").replace(" Laptop GPU", "")
+        except Exception:
+            try:
+                lsp = subprocess.check_output(["lspci"], stderr=subprocess.DEVNULL, timeout=1.5).decode()
+                for ln in lsp.splitlines():
+                    if "VGA compatible controller" in ln or "3D controller" in ln:
+                        m = re.search(r"\[([^\]]+)\]", ln)
+                        if m:
+                            name = m.group(1).strip()
+                            break
+            except Exception:
+                pass
+        self._cached_gpu_name = name
+        return name
+
     def _build_tgpu_btn(self) -> Gtk.ToggleButton:
         is_on = self._is_tgpu_enabled()
-        self._btn_tgpu = Gtk.ToggleButton(label="TGPU", active=is_on, tooltip_text=tr("Фиксировать высокие частоты RTX 3050 (P0 / Max Clock)"))
+        gpu_n = self._detect_gpu_name()
+        tip = f"Lock {gpu_n} at max clocks (P0)" if get_lang() == "en" else f"Фиксировать высокие частоты {gpu_n} (P0 / Max Clock)"
+        self._btn_tgpu = Gtk.ToggleButton(label="TGPU", active=is_on, tooltip_text=tip)
         if is_on:
             self._btn_tgpu.add_css_class("suggested-action")
         self._syncing_tgpu_btn = False
