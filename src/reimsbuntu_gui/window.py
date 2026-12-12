@@ -190,6 +190,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         hdr.pack_start(self._tray_box)
         self._services_updating = False
         hdr.pack_end(self._build_settings_btn())
+        hdr.pack_end(self._build_ota_btn())
         hdr.pack_end(self._build_tgpu_btn())
         hdr.pack_end(self._build_turbo_btn())
         hdr.pack_end(self._build_hud_btn())
@@ -210,6 +211,43 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._toasts = Adw.ToastOverlay(child=self._nav)
         self.set_content(self._toasts)
         self._apply_saved_ui_prefs()
+        # Клик по пустой области оболочки -> Show Desktop (свернуть/вернуть сторонние окна, оставив Reimsbuntu Shell)
+        self._hidden_wids = []
+        bg_click = Gtk.GestureClick()
+        bg_click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        def _on_bg_pressed(gesture, n_press, x, y):
+            picked = self.pick(x, y, Gtk.PickFlags.DEFAULT)
+            w = picked
+            while w is not None:
+                if isinstance(w, (Gtk.Button, Gtk.ToggleButton, Gtk.Scale, Gtk.Entry, Gtk.DropDown, Gtk.Switch, Gtk.CheckButton, Gtk.ListBoxRow, Gtk.DrawingArea)):
+                    return
+                w = w.get_parent()
+            def _toggle_windows():
+                try:
+                    if not self._hidden_wids:
+                        out = subprocess.check_output(["wmctrl", "-l"], stderr=subprocess.DEVNULL).decode()
+                        wids = []
+                        for line in out.splitlines():
+                            parts = line.split(None, 3)
+                            if len(parts) == 4:
+                                wid, title = parts[0], parts[3]
+                                if any(k in title for k in ("Reimsbuntu", "cpu-hud")):
+                                    continue
+                                wids.append(wid)
+                        for wid in wids:
+                            subprocess.call(["xdotool", "windowminimize", wid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        self._hidden_wids = wids
+                    else:
+                        for wid in self._hidden_wids:
+                            subprocess.call(["wmctrl", "-i", "-a", wid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        self._hidden_wids = []
+                except Exception:
+                    pass
+            import threading
+            threading.Thread(target=_toggle_windows, daemon=True).start()
+        bg_click.connect("pressed", _on_bg_pressed)
+        self.add_controller(bg_click)
+
         if os.environ.get("XDG_CURRENT_DESKTOP") == "Reimsbuntu" or os.path.exists("/etc/reimsbuntu/installed") or os.path.exists("/etc/reimsbuntu-release"):
             def _fit_monitor():
                 try:
@@ -545,8 +583,6 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._refresh_tdp_ui()
         GLib.timeout_add(5000, self._refresh_tdp_ui)
-        if not os.path.exists('/run/live/medium') and os.path.exists('/usr/local/bin/reimsbuntu-updater'):
-            GLib.timeout_add_seconds(6, self._check_ota_updates, True)
         return box
 
     def _on_tdp_clicked(self, _btn, key: str, cmd: str) -> None:
@@ -572,20 +608,6 @@ class OverviewWindow(Adw.ApplicationWindow):
             self.show_error(str(e))
 
 
-    def _check_ota_updates(self, silent: bool = True) -> bool:
-        def _worker():
-            try:
-                out = subprocess.check_output(
-                    ["/usr/local/bin/reimsbuntu-updater", "--check-json"],
-                    timeout=10, stderr=subprocess.DEVNULL
-                ).decode("utf-8").strip()
-                data = json.loads(out)
-                GLib.idle_add(self._on_ota_result, data, silent)
-            except Exception as e:
-                if not silent:
-                    GLib.idle_add(self._toasts.add_toast, Adw.Toast(title=f"OTA error: {e}", timeout=3))
-        threading.Thread(target=_worker, daemon=True).start()
-        return False
 
     def _on_ota_result(self, data: dict, silent: bool) -> bool:
         if data.get("has_update"):
@@ -1053,19 +1075,18 @@ class OverviewWindow(Adw.ApplicationWindow):
             st = ""
 
         if hasattr(self, "_lbl_sys_clock"):
-            import datetime, glob
-            now_s = datetime.datetime.now().strftime("%H:%M")
+            import glob
             bat_s = ""
             for bdir in sorted(glob.glob("/sys/class/power_supply/BAT*")):
                 try:
                     cap = open(f"{bdir}/capacity").read().strip()
                     bst = open(f"{bdir}/status").read().strip()
                     ico = "⚡" if bst == "Charging" else "🔋"
-                    bat_s = f"{ico} {cap}%  •  "
+                    bat_s = f"{ico} {cap}%"
                     break
                 except Exception:
                     pass
-            self._lbl_sys_clock.set_text(f"{bat_s}{now_s}")
+            self._lbl_sys_clock.set_text(bat_s)
 
         running, paused = bool(st), ("T" in st)
         if hasattr(self, "_tray_box"):
@@ -1207,7 +1228,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         except Exception:
             if os.path.exists(self._ts_rapl_path):
                 try:
-                    raw_uj = subprocess.check_output(["sudo", "-n", "cat", self._ts_rapl_path], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip()
+                    raw_uj = open(self._ts_rapl_path).read().strip()
                     self._ts_rapl_prev_uj = int(raw_uj)
                     self._ts_rapl_prev_t = time.monotonic()
                 except Exception:
@@ -1406,6 +1427,12 @@ class OverviewWindow(Adw.ApplicationWindow):
         import builtins
         builtins._reimsbuntu_glass_alpha = float(opacity)
         if hasattr(builtins, "_apply_apple_theme"): builtins._apply_apple_theme(alpha=opacity)
+
+    def _build_ota_btn(self) -> Gtk.Button:
+        btn = Gtk.Button(label="🔄", tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
+        btn.add_css_class("flat")
+        btn.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"]))
+        return btn
 
     def _build_hud_btn(self) -> Gtk.ToggleButton:
         is_run = subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL) == 0
@@ -1714,13 +1741,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session nautilus >/dev/null 2>&1 & else setsid nautilus >/dev/null 2>&1 & fi"]))
         left.append(btn_files)
 
-        btn_net = Gtk.Button(label=tr("📶 Wi-Fi / Сеть"), tooltip_text=tr("Управление подключениями Wi-Fi и сетью"))
-        btn_net.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter", "--wifi"]))
-        left.append(btn_net)
-
-        btn_bt = Gtk.Button(label="🟦 Bluetooth", tooltip_text=tr("Управление устройствами Bluetooth"))
-        btn_bt.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter", "--bt"]))
-        left.append(btn_bt)
+        btn_netcenter = Gtk.Button(label=tr("📡 Центр подключений"), tooltip_text=tr("Управление Wi-Fi и Bluetooth"))
+        btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
+        left.append(btn_netcenter)
 
         left.append(self._build_audio_panel())
 

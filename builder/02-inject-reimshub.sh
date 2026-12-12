@@ -249,3 +249,18 @@ COMMIT="$CUR_SHA"
 RELEOF
 
 echo "STEP_2_INJECT_REIMSHUB_OK"
+
+# Очистка кэша apt и man-страниц для компактного ISO (< 2 GiB)
+sudo rm -rf "$ROOTFS/var/cache/apt/archives/"*.deb "$ROOTFS/var/lib/apt/lists/"* "$ROOTFS/usr/share/doc/"* "$ROOTFS/usr/share/man/"* 2>/dev/null || true
+
+# Системная раскладка X11 (us,ru + Alt+Shift / Win+Space) из коробки
+sudo mkdir -p "$ROOTFS/etc/X11/xorg.conf.d"
+cat << 'KBDEOF' | sudo tee "$ROOTFS/etc/X11/xorg.conf.d/00-keyboard.conf" >/dev/null
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "us,ru"
+        Option "XkbModel" "pc105"
+        Option "XkbOptions" "grp:alt_shift_toggle,grp:win_space_toggle"
+EndSection
+KBDEOF

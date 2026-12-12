@@ -41,7 +41,11 @@ if "reimsbuntu-screenshot" not in txt and "<keyboard>" in txt:
     txt = txt.replace("<keyboard>", "<keyboard>\n" + keys, 1)
     changed = True
 
-if "ReimsbuntuRulesApplied" not in txt and "<applications>" in txt:
+if "ReimsbuntuRulesApplied" not in txt and "<applications>
+    <application name="reimsbuntu-gui"><decor>no</decor><layer>below</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
+    <application name="reimsbuntu-tray"><decor>no</decor><layer>above</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
+    <application name="reimsbuntu-update-ui"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
+    <application name="reimsbuntu-netcenter"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>" in txt:
     txt = re.sub(r"<focusNew>.*?</focusNew>", "<focusNew>yes</focusNew>", txt)
     txt = re.sub(r"<followMouse>.*?</followMouse>", "<followMouse>no</followMouse>", txt)
     txt = re.sub(r"<raiseOnFocus>.*?</raiseOnFocus>", "<raiseOnFocus>yes</raiseOnFocus>", txt)
@@ -52,7 +56,9 @@ if "ReimsbuntuRulesApplied" not in txt and "<applications>" in txt:
   <application name="__main__.py">
     <layer>below</layer>
   </application>
-  <application title="Reimsbuntu — Wi-Fi &amp; Bluetooth">
+  <application title="Reimsbuntu — Центр обновлений"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
+    <application title="Reimsbuntu — Update Center"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
+    <application title="Reimsbuntu — Wi-Fi &amp; Bluetooth">
     <decor>no</decor>
     <layer>above</layer>
   </application>
@@ -72,6 +78,7 @@ if changed:
     p.write_text(txt, encoding="utf-8")
 PY
     fi
+    python3 -c 'import re,os; p=os.path.expanduser("~/.config/openbox/rc.xml"); t=open(p).read(); t=re.sub(r"<number>\s*\d+\s*</number>","<number>1</number>",t,1); t=re.sub(r"<screenEdgeWarpTime>\s*\d+\s*</screenEdgeWarpTime>","<screenEdgeWarpTime>0</screenEdgeWarpTime>",t); open(p,"w").write(t)' 2>/dev/null || true
     (while true; do openbox --sm-disable --config-file "$HOME/.config/openbox/rc.xml" >>/tmp/openbox.log 2>&1; sleep 0.3; wmctrl -r "Reimsbuntu" -b add,below 2>/dev/null || true; done) &
     sleep 0.3
 fi

@@ -60,12 +60,16 @@ def detect_hardware(force: bool = False) -> dict:
     return info
 
 def set_turbo_boost(enabled: bool) -> bool:
-    p_intel = "/sys/devices/system/cpu/intel_pstate/no_turbo"
-    if os.path.exists(p_intel):
-        return subprocess.call(["sudo", "-n", "tee", p_intel], input=(b"0" if enabled else b"1"), stdout=subprocess.DEVNULL) == 0
-    p_boost = "/sys/devices/system/cpu/cpufreq/boost"
-    if os.path.exists(p_boost):
-        return subprocess.call(["sudo", "-n", "tee", p_boost], input=(b"1" if enabled else b"0"), stdout=subprocess.DEVNULL) == 0
+    for p, val in (("/sys/devices/system/cpu/intel_pstate/no_turbo", "0" if enabled else "1"),
+                   ("/sys/devices/system/cpu/cpufreq/boost", "1" if enabled else "0")):
+        if os.path.exists(p):
+            try:
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(val)
+                return True
+            except Exception:
+                if subprocess.call(["sudo", "-n", "tee", p], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    return True
     return False
 
 def get_turbo_boost() -> bool:

@@ -17,7 +17,7 @@ sudo cp "$INITRD" "$ISO_DIR/live/initrd"
 
 echo "=== [2/4] Compressing rootfs into filesystem.squashfs (zstd) ==="
 sudo mksquashfs "$ROOTFS" "$ISO_DIR/live/filesystem.squashfs" \
-    -comp zstd -Xcompression-level 6 -b 1M \
+    -comp zstd -Xcompression-level 19 -b 1M \
     -e boot/vmlinuz* boot/initrd.img*
 
 echo "=== [3/4] Creating GRUB UEFI & BIOS bootloaders ==="

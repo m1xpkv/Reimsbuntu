@@ -798,6 +798,28 @@ cp -f /boot/grub/grub.cfg /boot/efi/EFI/Reimsbuntu/grub.cfg
 EFI_PART_NUM=$(echo "{p1}" | grep -oE '[0-9]+$')
 efibootmgr -c -d {dev} -p "$EFI_PART_NUM" -L "Reimsbuntu" -l "\\EFI\\Reimsbuntu\\grubx64.efi" >/dev/null 2>&1 || true
 
+# Права на RAPL (ватты CPU), TurboBoost, Bluetooth (btusb), sudoers и автомонтирование дисков
+mkdir -p /etc/udev/rules.d /etc/sudoers.d /etc/modules-load.d /etc/polkit-1/rules.d
+cat << 'UDEV_EOF' > /etc/udev/rules.d/90-reimsbuntu-rapl.rules
+SUBSYSTEM=="powercap", ACTION=="add|change", RUN+="/bin/chmod -R a+r /sys/class/powercap"
+KERNEL=="no_turbo", SUBSYSTEM=="cpu", ACTION=="add|change", RUN+="/bin/chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo"
+KERNEL=="boost", SUBSYSTEM=="cpu", ACTION=="add|change", RUN+="/bin/chmod 0666 /sys/devices/system/cpu/cpufreq/boost"
+UDEV_EOF
+echo "%sudo ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/99-reimsbuntu-nopasswd
+chmod 0440 /etc/sudoers.d/99-reimsbuntu-nopasswd
+printf "btusb\nmsr\nintel_rapl_msr\n" > /etc/modules-load.d/reimsbuntu-hw.conf
+cat << 'PK_EOF' > /etc/polkit-1/rules.d/10-reimsbuntu-udisks.rules
+polkit.addRule(function(action, subject) {{
+    if ((action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
+         action.id == "org.freedesktop.udisks2.encrypted-unlock") &&
+        (subject.isInGroup("plugdev") || subject.isInGroup("sudo"))) {{
+        return polkit.Result.YES;
+    }}
+}});
+PK_EOF
+systemctl enable NetworkManager bluetooth 2>/dev/null || true
+
 if [ "{1 if use_existing_part else 0}" = "0" ]; then
     if command -v grub-mkstandalone >/dev/null 2>&1; then
         grub-mkstandalone --format=x86_64-efi --output=/boot/efi/EFI/BOOT/BOOTX64.EFI --locales="" --fonts="" "boot/grub/grub.cfg=/boot/grub/grub.cfg" || true

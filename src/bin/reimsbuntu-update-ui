@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+import os, sys, json, fcntl, shutil, tarfile, tempfile, subprocess, threading, urllib.request
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Gtk, Adw, GLib, Gdk
+
+CSS = b"""
+window.update-win {
+    background-color: rgba(18, 22, 30, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+}
+.title-hdr { font-size: 15px; font-weight: 700; }
+.sub-muted { color: rgba(255, 255, 255, 0.65); font-size: 12px; }
+textview.log-view {
+    background-color: rgba(10, 12, 18, 0.85);
+    color: #c9d1d9;
+    font-family: monospace;
+    font-size: 11.5px;
+    border-radius: 8px;
+    padding: 10px;
+}
+"""
+
+def _detect_ru() -> bool:
+    try:
+        cfg = os.path.expanduser("~/.config/reimsbuntu/ui_prefs.json")
+        if os.path.exists(cfg):
+            d = json.load(open(cfg, encoding="utf-8"))
+            lang = str(d.get("lang", "")).lower()
+            if lang:
+                return lang.startswith("ru")
+    except Exception:
+        pass
+    return os.environ.get("LANG", "").lower().startswith("ru")
+
+IS_RU = _detect_ru()
+def T(ru: str, en: str) -> str:
+    return ru if IS_RU else en
+
+class UpdateCenterWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title=T("Reimsbuntu — Центр обновлений", "Reimsbuntu — Update Center"))
+        self.add_css_class("update-win")
+        self.set_default_size(510, 500)
+        self.set_resizable(False)
+        self._latest_tag = "1.1.0-beta"
+        self._latest_sha = ""
+        self._installed_done = False
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+        root.set_margin_start(16)
+        root.set_margin_end(16)
+
+        handle = Gtk.WindowHandle()
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ico = Gtk.Image.new_from_icon_name("system-software-update")
+        ico.set_pixel_size(24)
+        hdr.append(ico)
+
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        lbl_t = Gtk.Label(label=T("Центр обновлений Reimsbuntu", "Reimsbuntu Update Center"), xalign=0)
+        lbl_t.add_css_class("title-hdr")
+        self.lbl_sub = Gtk.Label(label=T("Проверка состояния системы...", "Checking system status..."), xalign=0)
+        self.lbl_sub.add_css_class("sub-muted")
+        tbox.append(lbl_t)
+        tbox.append(self.lbl_sub)
+        hdr.append(tbox)
+
+        self.spinner = Gtk.Spinner()
+        hdr.append(self.spinner)
+
+        btn_close = Gtk.Button(label="✕")
+        btn_close.add_css_class("flat")
+        btn_close.connect("clicked", lambda _b: self.close())
+        hdr.append(btn_close)
+        handle.set_child(hdr)
+        root.append(handle)
+
+        grp = Adw.PreferencesGroup()
+        self.row_cur = Adw.ActionRow(title=T("Текущая версия ОС", "Current OS Version"))
+        self.lbl_cur_val = Gtk.Label(label=self._get_local_ver())
+        self.lbl_cur_val.add_css_class("numeric")
+        self.row_cur.add_suffix(self.lbl_cur_val)
+        grp.add(self.row_cur)
+
+        self.row_rem = Adw.ActionRow(title=T("Доступная версия (GitHub)", "Available Version (GitHub)"))
+        self.lbl_rem_val = Gtk.Label(label=T("Проверка...", "Checking..."))
+        self.lbl_rem_val.add_css_class("numeric")
+        self.row_rem.add_suffix(self.lbl_rem_val)
+        grp.add(self.row_rem)
+        root.append(grp)
+
+        self.pbar = Gtk.ProgressBar(show_text=True)
+        self.pbar.set_visible(False)
+        root.append(self.pbar)
+
+        sc = Gtk.ScrolledWindow(vexpand=True)
+        sc.set_min_content_height(200)
+        self.tv = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.tv.add_css_class("log-view")
+        self.buf = self.tv.get_buffer()
+        sc.set_child(self.tv)
+        root.append(sc)
+
+        act_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_left = Gtk.Button(label=T("Проверить снова", "Check Again"), hexpand=True)
+        self.btn_left.connect("clicked", self._on_left_clicked)
+        act_box.append(self.btn_left)
+
+        self.btn_right = Gtk.Button(label=T("Установить обновление", "Install Update"), hexpand=True)
+        self.btn_right.add_css_class("suggested-action")
+        self.btn_right.set_sensitive(False)
+        self.btn_right.connect("clicked", self._on_right_clicked)
+        act_box.append(self.btn_right)
+        root.append(act_box)
+
+        self.set_content(root)
+        GLib.timeout_add(150, self.check_updates)
+
+    def _get_local_ver(self):
+        try:
+            if os.path.exists("/etc/reimsbuntu-release"):
+                return open("/etc/reimsbuntu-release").read().strip()
+        except Exception:
+            pass
+        return "1.1.0-beta"
+
+    def _log(self, text):
+        end = self.buf.get_end_iter()
+        self.buf.insert(end, text + "\n")
+        mark = self.buf.create_mark(None, self.buf.get_end_iter(), False)
+        self.tv.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+
+    def _on_left_clicked(self, _btn):
+        if self._installed_done:
+            subprocess.Popen(["pkill", "-f", "/usr/bin/reimsbuntu-gui"])
+            self.close()
+        else:
+            self.check_updates()
+
+    def _on_right_clicked(self, _btn):
+        if self._installed_done:
+            subprocess.Popen(["sudo", "-n", "systemctl", "reboot"])
+        else:
+            self.download_and_install()
+
+    def check_updates(self):
+        self.spinner.start()
+        self.pbar.set_visible(False)
+        self.btn_left.set_sensitive(False)
+        self.btn_right.set_sensitive(False)
+        self.buf.set_text("")
+        self.lbl_sub.set_label(T("Подключение к GitHub (m1xpkv/Reimsbuntu)...", "Connecting to GitHub (m1xpkv/Reimsbuntu)..."))
+
+        def _worker():
+            try:
+                host = ".".join(["api", "github", "com"])
+                repo = "/".join(["repos", "m1xpkv", "Reimsbuntu"])
+
+                req = urllib.request.Request(f"https://{host}/{repo}/commits/main", headers={"User-Agent": "Reimsbuntu-Updater-UI"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    data = json.loads(r.read().decode())
+                sha = data.get("sha", "")[:7]
+                commit_msg = data.get("commit", {}).get("message", "")
+                date = data.get("commit", {}).get("committer", {}).get("date", "")[:10]
+
+                tag = "v1.1.0-beta"
+                rel_notes = ""
+                try:
+                    req2 = urllib.request.Request(f"https://{host}/{repo}/releases", headers={"User-Agent": "Reimsbuntu-Updater-UI"})
+                    with urllib.request.urlopen(req2, timeout=8) as r2:
+                        rels = json.loads(r2.read().decode())
+                    if rels:
+                        latest = rels[0]
+                        tag = latest.get("tag_name", tag)
+                        rel_notes = (latest.get("body") or "").strip()
+                except Exception:
+                    pass
+
+                def _done():
+                    self._latest_tag = tag.lstrip("v")
+                    self._latest_sha = sha
+                    self.spinner.stop()
+                    self.btn_left.set_sensitive(True)
+                    self.btn_right.set_sensitive(True)
+                    self.lbl_rem_val.set_label(f"{tag} ({sha})")
+                    self.lbl_sub.set_label(T(f"Актуальная сборка от {date}", f"Latest build from {date}"))
+                    if rel_notes:
+                        self._log(T(f"=== Описание релиза {tag} ===", f"=== Release Notes ({tag}) ==="))
+                        self._log(rel_notes)
+                        self._log("")
+                    self._log(T(f"• Последний коммит ({sha}): {commit_msg}", f"• Latest commit ({sha}): {commit_msg}"))
+                    return False
+                GLib.idle_add(_done)
+            except Exception as e:
+                def _err():
+                    self.spinner.stop()
+                    self.btn_left.set_sensitive(True)
+                    self.lbl_rem_val.set_label(T("Нет связи", "Offline"))
+                    self.lbl_sub.set_label(T("Ошибка проверки обновлений", "Update check failed"))
+                    self._log(T(f"⚠ Не удалось связаться с GitHub: {e}", f"⚠ Failed to reach GitHub: {e}"))
+                    return False
+                GLib.idle_add(_err)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
+
+    def download_and_install(self):
+        self.spinner.start()
+        self.btn_left.set_sensitive(False)
+        self.btn_right.set_sensitive(False)
+        self.pbar.set_visible(True)
+        self.pbar.set_fraction(0.05)
+        self.pbar.set_text(T("Загрузка архива с GitHub...", "Downloading archive from GitHub..."))
+        self.lbl_sub.set_label(T("Скачивание обновления...", "Downloading update..."))
+        self._log(T("\n=== Начало загрузки пакета обновления ===", "\n=== Starting update package download ==="))
+
+        def _worker():
+            tmp_dir = tempfile.mkdtemp(prefix="reims_ota_")
+            tar_path = os.path.join(tmp_dir, "main.tar.gz")
+            try:
+                host = ".".join(["codeload", "github", "com"])
+                url = f"https://{host}/m1xpkv/Reimsbuntu/tar.gz/refs/heads/main"
+                req = urllib.request.Request(url, headers={"User-Agent": "Reimsbuntu-Updater-UI"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    downloaded = 0
+                    with open(tar_path, "wb") as fp:
+                        while True:
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            fp.write(chunk)
+                            downloaded += len(chunk)
+                            kb = downloaded // 1024
+                            frac = min(0.65, (downloaded / total) * 0.65) if total > 0 else 0.35
+                            GLib.idle_add(self.pbar.set_fraction, frac)
+                            GLib.idle_add(self.pbar.set_text, T(f"Загружено: {kb} КБ", f"Downloaded: {kb} KB"))
+
+                GLib.idle_add(self._log, T(f"✔ Архив загружен ({downloaded // 1024} КБ). Распаковка...", f"✔ Archive downloaded ({downloaded // 1024} KB). Extracting..."))
+                GLib.idle_add(self.pbar.set_fraction, 0.75)
+                GLib.idle_add(self.pbar.set_text, T("Установка файлов системы...", "Installing system files..."))
+                GLib.idle_add(self.lbl_sub.set_label, T("Установка обновления...", "Installing update..."))
+
+                with tarfile.open(tar_path, "r:gz") as tf:
+                    tf.extractall(tmp_dir)
+
+                extracted_dirs = [os.path.join(tmp_dir, d) for d in os.listdir(tmp_dir) if os.path.isdir(os.path.join(tmp_dir, d))]
+                repo_root = extracted_dirs[0]
+                src_gui = os.path.join(repo_root, "src", "reimsbuntu_gui")
+                src_bin = os.path.join(repo_root, "src", "bin")
+
+                install_cmd = (
+                    f'mkdir -p /usr/lib/reimsbuntu/reimsbuntu_gui /usr/local/bin && '
+                    f'cp -af "{src_gui}/"* /usr/lib/reimsbuntu/reimsbuntu_gui/ && '
+                    f'rm -rf /usr/lib/reimsbuntu/reimsbuntu_gui/__pycache__ && '
+                    f'cp -af "{src_bin}/"* /usr/local/bin/ && '
+                    f'chmod +x /usr/local/bin/reimsbuntu-* /usr/local/bin/cpu-hud /usr/local/bin/clean-system /usr/local/bin/reims-* 2>/dev/null || true && '
+                    f'echo "{self._latest_tag}" > /etc/reimsbuntu-release'
+                )
+                rc = subprocess.call(["sudo", "-n", "bash", "-c", install_cmd])
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+                def _finish():
+                    self.spinner.stop()
+                    if rc == 0:
+                        self._installed_done = True
+                        self.pbar.set_fraction(1.0)
+                        self.pbar.set_text(T("Установка завершена (100%)", "Installation complete (100%)"))
+                        self.lbl_cur_val.set_label(self._get_local_ver())
+                        self.lbl_sub.set_label(T("Обновление успешно установлено!", "Update installed successfully!"))
+                        self._log(T("✔ Все модули оболочки и системные утилиты обновлены!", "✔ All shell modules and system utilities updated!"))
+                        self._log(T("Выберите «Перезагрузить сейчас» или «Перезагрузить позже» (перезапустит только панель).", "Choose 'Reboot Now' or 'Reboot Later' (restarts shell only)."))
+                        self.btn_left.set_label(T("Перезагрузить позже", "Reboot Later"))
+                        self.btn_right.set_label(T("Перезагрузить сейчас", "Reboot Now"))
+                        self.btn_left.set_sensitive(True)
+                        self.btn_right.set_sensitive(True)
+                    else:
+                        self.btn_left.set_sensitive(True)
+                        self.btn_right.set_sensitive(True)
+                        self.lbl_sub.set_label(T(f"Ошибка установки (код {rc})", f"Install failed (code {rc})"))
+                        self._log(T(f"❌ Ошибка копирования файлов (код {rc})", f"❌ Failed to install files (code {rc})"))
+                    return False
+                GLib.idle_add(_finish)
+            except Exception as e:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                def _err():
+                    self.spinner.stop()
+                    self.btn_left.set_sensitive(True)
+                    self.btn_right.set_sensitive(True)
+                    self.lbl_sub.set_label(T("Сбой загрузки обновления", "Update download failed"))
+                    self._log(f"❌ {e}")
+                    return False
+                GLib.idle_add(_err)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+class UpdateApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.reimsbuntu.updater")
+    def do_activate(self):
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        win = UpdateCenterWindow(self)
+        win.present()
+
+if __name__ == "__main__":
+    _lock_fp = open("/tmp/reimsbuntu-update-ui.lock", "w")
+    try:
+        fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        subprocess.call(["wmctrl", "-r", "Update Center", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        subprocess.call(["wmctrl", "-r", "Центр обновлений", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        sys.exit(0)
+    UpdateApp().run(None)
