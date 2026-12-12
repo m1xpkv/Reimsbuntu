@@ -25,7 +25,7 @@
   </a>
 </p>
 
-# Reimsbuntu 1.1-beta (x86_64)
+# Reimsbuntu (x86_64)
 
 A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Libadwaita) with zero background overhead, hardware cooling and power limit (`TDP`) control, a corner `HUD` overlay, automatic driver detection, and built-in **Reims (macOS KVM/VFIO)** virtualization support.
 
