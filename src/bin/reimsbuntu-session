@@ -45,6 +45,7 @@ if "ReimsbuntuRulesApplied" not in txt and "<applications>
     <application name="reimsbuntu-gui"><decor>no</decor><layer>below</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
     <application name="reimsbuntu-tray"><decor>no</decor><layer>above</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
     <application name="reimsbuntu-update-ui"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
+    <application name="reimsbuntu-time"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
     <application name="reimsbuntu-netcenter"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>" in txt:
     txt = re.sub(r"<focusNew>.*?</focusNew>", "<focusNew>yes</focusNew>", txt)
     txt = re.sub(r"<followMouse>.*?</followMouse>", "<followMouse>no</followMouse>", txt)

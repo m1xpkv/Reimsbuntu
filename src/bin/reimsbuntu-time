@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+import os, sys, time, json, fcntl, subprocess, threading, datetime
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Gtk, Adw, GLib, Gdk
+
+CSS = b"""
+window.time-win {
+    background-color: rgba(18, 22, 30, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+}
+.title-hdr { font-size: 15px; font-weight: 700; }
+.sub-muted { color: rgba(255, 255, 255, 0.65); font-size: 12px; }
+.big-clock { font-size: 28px; font-weight: 800; font-family: monospace; color: #38bdf8; }
+"""
+
+def _is_ru() -> bool:
+    try:
+        lp = os.path.expanduser("~/.config/reimsbuntu/lang")
+        if os.path.exists(lp):
+            return open(lp, encoding="utf-8").read().strip().lower() == "ru"
+    except Exception:
+        pass
+    return os.environ.get("LANG", "").lower().startswith("ru")
+
+IS_RU = _is_ru()
+def T(ru: str, en: str) -> str:
+    return ru if IS_RU else en
+
+class TimeSettingsWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title=T("Reimsbuntu — Дата и время", "Reimsbuntu — Date & Time"))
+        self.add_css_class("time-win")
+        self.set_default_size(440, 460)
+        self.set_resizable(False)
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+        root.set_margin_start(16)
+        root.set_margin_end(16)
+
+        handle = Gtk.WindowHandle()
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ico = Gtk.Image.new_from_icon_name("preferences-system-time")
+        ico.set_pixel_size(24)
+        hdr.append(ico)
+
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        lbl_t = Gtk.Label(label=T("Дата, время и часовой пояс", "Date, Time & Timezone"), xalign=0)
+        lbl_t.add_css_class("title-hdr")
+        self.lbl_sub = Gtk.Label(label=T("Синхронизация системных часов", "System clock synchronization"), xalign=0)
+        self.lbl_sub.add_css_class("sub-muted")
+        tbox.append(lbl_t)
+        tbox.append(self.lbl_sub)
+        hdr.append(tbox)
+
+        btn_close = Gtk.Button(label="✕")
+        btn_close.add_css_class("flat")
+        btn_close.connect("clicked", lambda _b: self.close())
+        hdr.append(btn_close)
+        handle.set_child(hdr)
+        root.append(handle)
+
+        self.lbl_clock = Gtk.Label(label="--:--:--")
+        self.lbl_clock.add_css_class("big-clock")
+        self.lbl_clock.set_margin_top(4)
+        self.lbl_clock.set_margin_bottom(4)
+        root.append(self.lbl_clock)
+
+        grp = Adw.PreferencesGroup()
+
+        self.row_ntp = Adw.SwitchRow(
+            title=T("Автоматическое время (NTP)", "Automatic Date & Time (NTP)"),
+            subtitle=T("Синхронизировать часы через интернет", "Sync system clock over the internet")
+        )
+        self.row_ntp.set_active(self._get_ntp_state())
+        self.row_ntp.connect("notify::active", self._on_ntp_toggled)
+        grp.add(self.row_ntp)
+
+        self.row_tz = Adw.ComboRow(title=T("Часовой пояс", "Timezone"))
+        self.tz_list = self._load_timezones()
+        self.row_tz.set_model(Gtk.StringList.new(self.tz_list))
+        cur_tz = self._get_current_tz()
+        if cur_tz in self.tz_list:
+            self.row_tz.set_selected(self.tz_list.index(cur_tz))
+        self.row_tz.connect("notify::selected", self._on_tz_changed)
+        grp.add(self.row_tz)
+
+        root.append(grp)
+
+        self.grp_manual = Adw.PreferencesGroup(title=T("Ручная настройка (при выкл. NTP)", "Manual Configuration (when NTP is off)"))
+
+        self.row_date = Adw.EntryRow(title=T("Дата (ГГГГ-ММ-ДД)", "Date (YYYY-MM-DD)"))
+        self.row_date.set_text(datetime.datetime.now().strftime("%Y-%m-%d"))
+        self.grp_manual.add(self.row_date)
+
+        self.row_time = Adw.EntryRow(title=T("Время (ЧЧ:ММ:СС)", "Time (HH:MM:SS)"))
+        self.row_time.set_text(datetime.datetime.now().strftime("%H:%M:%S"))
+        self.grp_manual.add(self.row_time)
+
+        root.append(self.grp_manual)
+
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_sync = Gtk.Button(label=T("🔄 Синхронизировать сейчас", "🔄 Sync Now"), hexpand=True)
+        self.btn_sync.connect("clicked", self._on_sync_now)
+        btn_box.append(self.btn_sync)
+
+        self.btn_apply = Gtk.Button(label=T("Применить вручную", "Apply Manual"), hexpand=True)
+        self.btn_apply.add_css_class("suggested-action")
+        self.btn_apply.connect("clicked", self._on_apply_manual)
+        btn_box.append(self.btn_apply)
+        root.append(btn_box)
+
+        self._update_sensitivity()
+        self.set_content(root)
+        self._tick()
+        GLib.timeout_add(1000, self._tick)
+
+    def _tick(self):
+        time.tzset()
+        now = datetime.datetime.now()
+        self.lbl_clock.set_label(now.strftime("%H:%M:%S"))
+        return True
+
+    def _update_sensitivity(self):
+        ntp_on = self.row_ntp.get_active()
+        self.grp_manual.set_sensitive(not ntp_on)
+        self.btn_apply.set_sensitive(not ntp_on)
+        self.btn_sync.set_sensitive(ntp_on)
+
+    def _get_ntp_state(self) -> bool:
+        try:
+            out = subprocess.check_output(["timedatectl", "show", "-p", "NTP", "--value"], stderr=subprocess.DEVNULL).decode().strip()
+            return out.lower() == "yes"
+        except Exception:
+            return True
+
+    def _get_current_tz(self) -> str:
+        try:
+            return subprocess.check_output(["timedatectl", "show", "-p", "Timezone", "--value"], stderr=subprocess.DEVNULL).decode().strip()
+        except Exception:
+            return "Europe/Moscow"
+
+    def _load_timezones(self):
+        common = [
+            "Europe/Moscow", "Europe/Kaliningrad", "Europe/Samara", "Asia/Yekaterinburg",
+            "Asia/Omsk", "Asia/Novosibirsk", "Asia/Krasnoyarsk", "Asia/Irkutsk",
+            "Asia/Yakutsk", "Asia/Vladivostok", "UTC", "Europe/London", "Europe/Berlin",
+            "America/New_York", "America/Los_Angeles", "Asia/Tokyo"
+        ]
+        try:
+            out = subprocess.check_output(["timedatectl", "list-timezones"], stderr=subprocess.DEVNULL).decode().splitlines()
+            extra = [z for z in out if z not in common]
+            return common + extra
+        except Exception:
+            return common
+
+    def _on_ntp_toggled(self, row, _pspec):
+        active = row.get_active()
+        self._update_sensitivity()
+        val = "true" if active else "false"
+        subprocess.Popen(["sudo", "-n", "timedatectl", "set-ntp", val])
+        if active:
+            self.lbl_sub.set_label(T("Автосинхронизация NTP включена", "Automatic NTP sync enabled"))
+            GLib.timeout_add(600, lambda: self._on_sync_now(None) and False)
+        else:
+            self.lbl_sub.set_label(T("Ручной режим времени", "Manual time mode"))
+            time.tzset()
+            now = datetime.datetime.now()
+            self.row_date.set_text(now.strftime("%Y-%m-%d"))
+            self.row_time.set_text(now.strftime("%H:%M:%S"))
+
+    def _on_tz_changed(self, row, _pspec):
+        idx = row.get_selected()
+        if 0 <= idx < len(self.tz_list):
+            tz = self.tz_list[idx]
+            subprocess.call(["sudo", "-n", "timedatectl", "set-timezone", tz])
+            time.tzset()
+            self.lbl_sub.set_label(T(f"Часовой пояс: {tz}", f"Timezone: {tz}"))
+
+    def _on_sync_now(self, _btn):
+        self.lbl_sub.set_label(T("Синхронизация с серверами времени...", "Syncing with time servers..."))
+        def _sync_worker():
+            try:
+                import urllib.request
+                cur_tz = self._get_current_tz()
+                if cur_tz in ("Etc/UTC", "UTC", ""):
+                    req = urllib.request.Request("http://ip-api.com", headers={"User-Agent": "Reimsbuntu-Time"})
+                    with urllib.request.urlopen(req, timeout=4) as r:
+                        det_tz = json.loads(r.read().decode()).get("timezone", "")
+                    if det_tz and "/" in det_tz:
+                        subprocess.call(["sudo", "-n", "timedatectl", "set-timezone", det_tz])
+                        def _upd_combo():
+                            if det_tz in self.tz_list:
+                                self.row_tz.set_selected(self.tz_list.index(det_tz))
+                            return False
+                        GLib.idle_add(_upd_combo)
+            except Exception:
+                pass
+            cmd = "timedatectl set-ntp true && systemctl restart systemd-timesyncd 2>/dev/null || true; hwclock --systohc 2>/dev/null || true"
+            subprocess.call(["sudo", "-n", "bash", "-c", cmd])
+            GLib.idle_add(lambda: self.lbl_sub.set_label(T("Время синхронизировано ✔", "Clock synchronized ✔")) and False)
+        threading.Thread(target=_sync_worker, daemon=True).start()
+
+    def _on_apply_manual(self, _btn):
+        d_str = self.row_date.get_text().strip()
+        t_str = self.row_time.get_text().strip()
+        dt_full = f"{d_str} {t_str}"
+        rc = subprocess.call(["sudo", "-n", "timedatectl", "set-time", dt_full])
+        if rc == 0:
+            subprocess.Popen(["sudo", "-n", "hwclock", "--systohc"], stderr=subprocess.DEVNULL)
+            self.lbl_sub.set_label(T(f"Установлено: {dt_full} ✔", f"Set to: {dt_full} ✔"))
+        else:
+            self.lbl_sub.set_label(T("Ошибка формата (нужно ГГГГ-ММ-ДД и ЧЧ:ММ:СС)", "Invalid format (use YYYY-MM-DD and HH:MM:SS)"))
+
+class TimeApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.reimsbuntu.time")
+    def do_activate(self):
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        win = TimeSettingsWindow(self)
+        win.present()
+
+if __name__ == "__main__":
+    _lock_fp = open("/tmp/reimsbuntu-time.lock", "w")
+    try:
+        fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        subprocess.call(["wmctrl", "-r", "Date & Time", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        subprocess.call(["wmctrl", "-r", "Дата и время", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        sys.exit(0)
+    TimeApp().run(None)

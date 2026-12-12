@@ -41,7 +41,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
     linux-image-generic linux-firmware intel-microcode amd64-microcode \
     systemd-sysv live-boot casper sudo locales xkb-data x11-xkb-utils console-setup kbd \
-    network-manager wpasupplicant iw \
+    network-manager systemd-timesyncd wpasupplicant iw \
     xorg xserver-xorg-video-all xserver-xorg-input-all x11-xserver-utils \
     openbox wmctrl picom sddm feh scrot xclip adwaita-icon-theme papirus-icon-theme xdotool fonts-noto-color-emoji fonts-dejavu-core \
     python3 python3-gi python3-gi-cairo python3-cairo \

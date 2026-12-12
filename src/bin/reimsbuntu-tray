@@ -206,9 +206,10 @@ class CompactIconTray(Gtk.Window):
 
         # Статусные пилюли (HUD, TGPU, Tahoe, Deskflow, Wi-Fi)
         pills = self._collect_status_pills()
-        import datetime as _dt
+        import datetime as _dt, time as _tm
+        _tm.tzset()
         _now = _dt.datetime.now()
-        pills.append((_now.strftime("%H:%M"), _now.strftime("%A, %d %B %Y"), "", "pill-clock"))
+        pills.append((_now.strftime("%H:%M"), (_now.strftime("%A, %d %B %Y") + (" — Нажмите для настройки времени" if _is_ru() else " — Click to configure Date & Time")), "/usr/local/bin/reimsbuntu-time &", "pill-clock"))
         stat_sig = tuple((p[0], p[3]) for p in pills)
         if stat_sig != self._last_stat_sig:
             self._last_stat_sig = stat_sig
