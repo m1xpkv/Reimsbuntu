@@ -270,7 +270,22 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._client.start()
 
     def _default_tdp_presets(self) -> list:
-        return []
+        stock_w = 30
+        try:
+            uw_p = "/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw"
+            if os.path.exists(uw_p):
+                val = int(open(uw_p).read().strip()) // 1000000
+                if 10 <= val <= 150:
+                    stock_w = val
+        except Exception:
+            pass
+        eco_w = max(12, stock_w // 2)
+        boost_w = min(135, int(stock_w * 1.35))
+        return [
+            {"pl1": eco_w, "pl2": eco_w + 5, "name": "Eco"},
+            {"pl1": stock_w, "pl2": stock_w + 5, "name": "Balanced"},
+            {"pl1": boost_w, "pl2": boost_w + 10, "name": "Performance"},
+        ]
 
     def _load_tdp_presets(self) -> list:
         import json
@@ -686,12 +701,34 @@ class OverviewWindow(Adw.ApplicationWindow):
                 cur = f"{p0}/{p1}"
             except Exception:
                 cur = "?"
-        self._tdp_status.set_text(f"AC: {cur} W" if get_lang() == "en" else f"AC: {cur} Вт")
-        for key, btn in self._tdp_btns.items():
-            if key == cur:
-                btn.add_css_class("suggested-action")
-            else:
-                btn.remove_css_class("suggested-action")
+        prober_busy = subprocess.call(["pgrep", "-f", "reimsbuntu-driver-prober"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        if prober_busy:
+            self._was_prober_busy = True
+            p_msg = tr("Установка служб TDP и драйверов...")
+            try:
+                import json as _js
+                if os.path.exists("/tmp/reimsbuntu_prober_status.json"):
+                    st_d = _js.load(open("/tmp/reimsbuntu_prober_status.json", encoding="utf-8"))
+                    if st_d.get("message"):
+                        p_msg = st_d["message"]
+            except Exception:
+                pass
+            self._tdp_status.set_markup(f"<span foreground='#ff9f0a'><b>⏳ {GLib.markup_escape_text(p_msg)}</b></span>")
+            for btn in self._tdp_btns.values():
+                btn.set_sensitive(False)
+        else:
+            if getattr(self, "_was_prober_busy", False):
+                self._was_prober_busy = False
+                self._rebuild_tdp_grid()
+                if hasattr(self, "_toasts"):
+                    self._toasts.add_toast(Adw.Toast(title=tr("✔ Драйверы и службы TDP успешно настроены"), timeout=4))
+            self._tdp_status.set_text(f"AC: {cur} W" if get_lang() == "en" else f"AC: {cur} Вт")
+            for key, btn in self._tdp_btns.items():
+                btn.set_sensitive(True)
+                if key == cur:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
         return True
 
     def _build_side_panel(self) -> Gtk.Box:
