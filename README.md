@@ -33,13 +33,12 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Features
 
-* Over-The-Air (OTA) System Updates via GitHub: Built-in reimsbuntu-updater with zero-daemon startup update check and a one-click 🔄 update button in the top bar — update the OS directly from GitHub without needing a USB drive.
-* On-Demand Browser Installer & Topbar Control: Active 🌐 Browser button in the top bar that launches Chromium/Chrome immediately or offers a one-click Chromium download and installation if not yet installed.
-* Live Network Status & Wi-Fi Manager: Added a real-time network status pill (📶 Wi-Fi / 🌐 Ethernet / ⚠️ Offline) in the top bar alongside active services, and fixed the 📶 Wi-Fi / Network button with automatic fallback (nm-connection-editor → iwgtk → nmtui).
-* Improved CPU Power Limits (TDP) for Intel & AMD: Instant PL1 / PL2 wattage control via kernel intel-rapl / amd-rapl, throttled.conf, and ryzenadj with live Corner HUD telemetry.
-Universal Display & Brightness Control: Smooth laptop backlight and external monitor (DDC/CI) brightness + Redshift color temperature (6500K–2500K).
-Zero-Background Desktop & Smart Installer: On-demand file manager (nautilus + udisks2/gvfs one-click disk mounting), ZRAM (zstd 100%), os-prober Dual-Boot support, and post-boot hardware driver detection.
-
+* **Built-in GTK4/Libadwaita OTA Update Center (`reimsbuntu-update-ui`):** Bilingual (English / Russian) graphical Update Center launched from the top bar (`🔄`) with live download progress bar, release notes viewer, latest updates feed, and **Reboot Now / Reboot Later** actions — zero background daemons.
+* **Unified Wi-Fi & Bluetooth Connection Center (`reimsbuntu-netcenter`):** Single Quick Tools button and tray indicator for scanning/connecting Wi-Fi networks (`NetworkManager`) and pairing Bluetooth devices (`BlueZ` / `btusb`) out of the box.
+* **Clean Header & System Tray Clock:** System clock with full date tooltip integrated into the bottom-right system tray alongside live network/hardware pills, plus click-empty-space **Show Desktop** window toggling and single-workspace polish.
+* **Out-of-the-Box CPU Power Limits (`TDP`) & `TURBOBOOST`:** Pre-configured `udev` and `sudoers` rules for instant Intel RAPL / AMD RAPL wattage telemetry, PL1/PL2 power limits, and one-click `TURBOBOOST` control with live Corner HUD overlay.
+* **On-Demand Browser & Modern File Manager:** Topbar `🌐 Browser` launcher with one-click Chromium setup, `nautilus` file manager with `Papirus-Dark` icons, and passwordless USB/partition automounting (`udisks2` + `udiskie` + `polkit`).
+* **Universal Display Control & Smart Installer:** Smooth laptop backlight and external monitor (`DDC/CI`) brightness + Redshift (`6500K–2500K`), `Alt+Shift` / `Win+Space` keyboard switching, `ZRAM (zstd 100%)`, and `os-prober` Dual-Boot support.
 
 ---
 
@@ -58,12 +57,11 @@ Zero-Background Desktop & Smart Installer: On-demand file manager (nautilus + ud
 
 ## Updates (OTA)
 
-Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu-updater`), eliminating the need to re-flash a USB drive after the initial installation:
+Reimsbuntu 1.2 Stable includes a built-in **Over-The-Air (OTA) Update Center** (`reimsbuntu-update-ui` + `reimsbuntu-updater`), eliminating the need to re-flash a USB drive after installation:
 
-* **Zero-Daemon Startup Check:** 6 seconds after the desktop session starts, Reimsbuntu performs a single lightweight HTTPS check against the GitHub repository API (`/commits/main`) and immediately closes the connection without leaving any background service in memory.
-* **One-Click Manual Check:** Users can trigger an update check at any time by clicking the **`🔄`** button in the top bar of **Reimsbuntu Shell** or by running `reimsbuntu-updater` in the terminal.
-* **Atomic & Safe Installation:** When an update is confirmed, the updater downloads the latest source archive directly from GitHub, compiles and validates the syntax of all Python and shell modules *before* replacing any system files, updates `/usr/lib/reimsbuntu` and `/usr/local/bin`, records the new build commit in `/etc/reimsbuntu-release`, and prompts to restart the shell.
-
+* **Zero Background Overhead:** No update daemons run in the background. Update checks are triggered strictly on demand when you open the **Update Center** via the **`🔄`** button in the top bar of **Reimsbuntu Shell**.
+* **Live Progress & Changelog Preview:** Connects directly to GitHub (`m1xpkv/Reimsbuntu`), displays the latest updates and release notes, and downloads the update package with a real-time GTK4 progress bar.
+* **Safe Atomic Install & Flexible Restart:** Updates `/usr/lib/reimsbuntu/reimsbuntu_gui` and `/usr/local/bin`, updates `/etc/reimsbuntu-release`, and lets you choose between **Reboot Now** or **Reboot Later** (restarting only the desktop shell without interrupting your work).
 
 ---
 
@@ -77,7 +75,7 @@ Reimsbuntu includes a built-in **Over-The-Air (OTA) Update System** (`reimsbuntu
 
 Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 
-### 1. Reimsbuntu 1.1-beta Operating System (x86_64)
+### 1. Reimsbuntu 1.2 Stable Operating System (x86_64)
 
 
 
@@ -103,11 +101,11 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 ## Writing the ISO Image to a USB Drive
 
 > **IMPORTANT for Windows Users (Rufus):**
-> The `Reimsbuntu-1.1-beta-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
+> The `Reimsbuntu-1.2-stable-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
 
 * **Linux (`dd`):**
   ```bash
-  sudo dd if=Reimsbuntu-1.1-beta-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+  sudo dd if=Reimsbuntu-1.2-stable-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
   ```
 * **Windows / macOS:** **Rufus (strictly DD Image mode)** or **BalenaEtcher**.
 
@@ -116,7 +114,7 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 ## Repository Structure
 
 * `src/reimsbuntu_gui/` — Source code for the Reimsbuntu Shell (GTK4 / Libadwaita).
-* `src/bin/` — System utilities (`reimsbuntu-session`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `reimsbuntu-driver-prober`, `clean-system`).
+* `src/bin/` — System utilities (`reimsbuntu-session`, `reimsbuntu-update-ui`, `reimsbuntu-netcenter`, `reimsbuntu-tray`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `reimsbuntu-driver-prober`, `clean-system`).
 * `installer/` — Graphical OS installer (`Reimsbuntu-Installer.py`).
 * `builder/` — Scripts for building the rootfs and packing the hybrid ISO (`01-build-rootfs.sh`, `02-inject-reimshub.sh`, `03-pack-iso.sh`).
 
