@@ -123,6 +123,14 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
         self.btn_left.connect("clicked", self._on_left_clicked)
         act_box.append(self.btn_left)
 
+        self.btn_rollback = Gtk.Button(
+            label=T("⏪ Откат", "⏪ Rollback"),
+            tooltip_text=T("Восстановить предыдущую рабочую версию из бекапа", "Restore previous working snapshot from backup")
+        )
+        self.btn_rollback.set_sensitive(os.path.isdir("/var/backups/reimsbuntu-ota/latest/reimsbuntu_gui"))
+        self.btn_rollback.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "sudo -n /usr/local/bin/reimsbuntu-ota-backup restore || pkexec /usr/local/bin/reimsbuntu-ota-backup restore"]))
+        act_box.append(self.btn_rollback)
+
         self.btn_right = Gtk.Button(label=T("Установить обновление", "Install Update"), hexpand=True)
         self.btn_right.add_css_class("suggested-action")
         self.btn_right.set_sensitive(False)
