@@ -17,6 +17,11 @@ def set_lang(lang: str) -> None:
         f.write(lang if lang in ("en", "ru") else "en")
 
 _TRANS = {
+    "📡 Центр подключений": "📡 Connection Center",
+    "Управление Wi-Fi и Bluetooth": "Manage Wi-Fi and Bluetooth",
+    "Открыть или установить браузер Chromium": "Open or install Chromium browser",
+    "Проверить обновления системы (OTA GitHub)": "Check for system updates (OTA GitHub)",
+
     "⏸ Пауза": "⏸ Pause",
     "▶ Старт": "▶ Resume",
     "Спящий режим (Гибернация)": "Hibernate",

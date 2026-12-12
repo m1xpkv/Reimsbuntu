@@ -29,6 +29,12 @@ window.reims-dock button.pill-warn {
 }
 """
 
+def _is_ru():
+    try:
+        return open(os.path.expanduser("~/.config/reimsbuntu/lang"), encoding="utf-8").read().strip().lower() == "ru"
+    except Exception:
+        return False
+
 class CompactIconTray(Gtk.Window):
     def __init__(self, app):
         super().__init__(application=app, title="ReimsbuntuTray")
@@ -56,7 +62,7 @@ class CompactIconTray(Gtk.Window):
         self.stat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         box.append(self.stat_box)
 
-        self.btn_lang = Gtk.Button(label="EN", tooltip_text="Язык ввода (Alt+Shift)")
+        self.btn_lang = Gtk.Button(label="EN", tooltip_text=("Язык ввода (Alt+Shift)" if _is_ru() else "Input language (Alt+Shift)"))
         self.btn_lang.add_css_class("flat")
         self.btn_lang.connect("clicked", self._toggle_lang)
         box.append(self.btn_lang)
@@ -131,7 +137,7 @@ class CompactIconTray(Gtk.Window):
         net_cmd = '/usr/local/bin/reimsbuntu-netcenter --wifi &'
         net_ok = False
         net_lbl = "⚠"
-        net_tip = "Нет подключения к сети (нажмите для настройки Wi-Fi)"
+        net_tip = "Нет подключения к сети (нажмите для настройки Wi-Fi)" if _is_ru() else "No network connection (click to configure Wi-Fi)"
         try:
             rt = subprocess.check_output(["ip", "-4", "route", "show", "default"], stderr=subprocess.DEVNULL, timeout=1.0).decode()
             m = re.search(r"\bdev\s+(\S+)", rt)
@@ -154,10 +160,10 @@ class CompactIconTray(Gtk.Window):
                         except Exception:
                             pass
                     net_lbl = f"📶 {ssid[:12]}" if ssid else "📶 Wi-Fi"
-                    net_tip = f"Wi-Fi подключён ({iface}): {ssid or 'Active'}"
+                    net_tip = f"Wi-Fi подключён ({iface}): {ssid or 'Active'}" if _is_ru() else f"Wi-Fi connected ({iface}): {ssid or 'Active'}"
                 else:
                     net_lbl = "🌐 ETH"
-                    net_tip = f"Сеть подключена ({iface})"
+                    net_tip = f"Сеть подключена ({iface})" if _is_ru() else f"Ethernet connected ({iface})"
         except Exception:
             pass
         pills.append((net_lbl, net_tip, net_cmd, "pill-on" if net_ok else "pill-warn"))
@@ -167,17 +173,17 @@ class CompactIconTray(Gtk.Window):
         self.btn_lang.set_label(self._get_lang())
         changed = False
 
-        # Открытые окна
+        # Открытые окна (фильтруем по WM_CLASS, чтобы не скрывать терминалы)
         groups = {}
         try:
-            out = subprocess.check_output(["wmctrl", "-l"], stderr=subprocess.DEVNULL, timeout=0.3).decode()
+            out = subprocess.check_output(["wmctrl", "-lx"], stderr=subprocess.DEVNULL, timeout=0.3).decode()
             for line in out.splitlines():
-                parts = line.split(None, 3)
-                if len(parts) == 4:
-                    wid, title = parts[0], parts[3]
-                    if "Reimsbuntu" in title or "cpu-hud" in title or title.strip() == "m1xpkv":
+                parts = line.split(None, 4)
+                if len(parts) >= 5:
+                    wid, wclass, title = parts[0], parts[2].lower(), parts[4]
+                    if any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud")) or title.strip() in ("Reimsbuntu", "ReimsbuntuTray"):
                         continue
-                    ico, name = self._app_icon(title)
+                    ico, name = self._app_icon(f"{wclass} {title}")
                     groups.setdefault((ico, name), []).append(wid)
         except Exception:
             pass
@@ -195,7 +201,7 @@ class CompactIconTray(Gtk.Window):
                 b = Gtk.Button(tooltip_text=f"{name} ({len(wids)})" if len(wids) > 1 else name)
                 b.add_css_class("flat")
                 b.set_child(Gtk.Image.new_from_icon_name(ico))
-                b.connect("clicked", lambda _x, w=wids[-1]: subprocess.Popen(["wmctrl", "-i", "-a", w]))
+                b.connect("clicked", lambda _x, w=wids[-1]: subprocess.Popen(["bash", "-c", f"wmctrl -i -r {w} -b remove,hidden; wmctrl -i -a {w}"]))
                 self.win_box.append(b)
 
         # Статусные пилюли (HUD, TGPU, Tahoe, Deskflow, Wi-Fi)

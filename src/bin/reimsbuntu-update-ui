@@ -25,6 +25,12 @@ textview.log-view {
 
 def _detect_ru() -> bool:
     try:
+        lp = os.path.expanduser("~/.config/reimsbuntu/lang")
+        if os.path.exists(lp):
+            return open(lp, encoding="utf-8").read().strip().lower() == "ru"
+    except Exception:
+        pass
+    try:
         cfg = os.path.expanduser("~/.config/reimsbuntu/ui_prefs.json")
         if os.path.exists(cfg):
             d = json.load(open(cfg, encoding="utf-8"))
@@ -143,7 +149,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
 
     def _on_left_clicked(self, _btn):
         if self._installed_done:
-            subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui; pkill -f reimsbuntu-tray; sleep 0.4; nohup /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &"])
+            subprocess.Popen(["pkill", "-f", "/usr/bin/reimsbuntu-gui"])
             self.close()
         else:
             self.check_updates()
