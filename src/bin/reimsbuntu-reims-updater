@@ -53,18 +53,39 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
         c_in.append(self._ver_lbl)
         content.append(card)
 
-        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14, homogeneous=True)
+
+        col_upd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._btn_action = Gtk.Button(label="🔍 Check Update" if self.en else "🔍 Проверить обновления")
         self._btn_action.add_css_class("pill")
         self._btn_action.connect("clicked", self._on_action_clicked)
-        btn_row.append(self._btn_action)
+        col_upd.append(self._btn_action)
+        hint_upd = Gtk.Label(
+            label="Checks GitHub for a newer hypervisor build" if self.en else "Сверяет версию с GitHub и предлагает установку новой",
+            xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
+        )
+        hint_upd.add_css_class("dim-label")
+        hint_upd.add_css_class("caption")
+        col_upd.append(hint_upd)
+        btn_row.append(col_upd)
 
+        col_doc = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._btn_doctor = Gtk.Button(label="🩺 Run Doctor Check" if self.en else "🩺 Диагностика (Doctor)")
         self._btn_doctor.add_css_class("pill")
         self._btn_doctor.connect("clicked", self._on_doctor_clicked)
-        btn_row.append(self._btn_doctor)
+        col_doc.append(self._btn_doctor)
+        hint_doc = Gtk.Label(
+            label="Audits KVM, udmabuf, Vulkan GPU & USB readiness" if self.en else "Проверяет KVM, udmabuf, Vulkan GPU и USB для 3D",
+            xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
+        )
+        hint_doc.add_css_class("dim-label")
+        hint_doc.add_css_class("caption")
+        col_doc.append(hint_doc)
+        btn_row.append(col_doc)
 
         self._spinner = Gtk.Spinner()
+        self._spinner.set_valign(Gtk.Align.START)
+        self._spinner.set_margin_top(6)
         btn_row.append(self._spinner)
         content.append(btn_row)
 
