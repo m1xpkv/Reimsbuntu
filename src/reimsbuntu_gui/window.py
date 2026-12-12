@@ -708,12 +708,17 @@ class OverviewWindow(Adw.ApplicationWindow):
         lbl_vm.set_halign(Gtk.Align.CENTER)
         side.append(lbl_vm)
 
-        self._vm_status = Gtk.Label(label="Status: Checking..." if en else "Статус: Проверка...", xalign=0.5)
+        self._reims_checking = True
+        self._reims_ready = False
+        self._reims_missing_msg = ""
+
+        self._vm_status = Gtk.Label(label="Checking reims-ctl components..." if en else "Проверка компонентов reims-ctl...", xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER)
         self._vm_status.add_css_class("dim-label")
         side.append(self._vm_status)
 
         self._btn_vm_start = Gtk.Button(label="▶ Start VM" if en else "▶ Запустить ВМ")
         self._btn_vm_start.add_css_class("suggested-action")
+        self._btn_vm_start.set_sensitive(False)
         self._btn_vm_start.connect("clicked", self._on_vm_start_configured)
         side.append(self._btn_vm_start)
 
@@ -784,8 +789,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         side.append(self._btn_tahoe_stop)
 
         self._btn_reims_upd = Gtk.Button(label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl")
-        self._btn_reims_upd.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"]))
+        self._btn_reims_upd.connect("clicked", self._on_open_reims_updater)
         side.append(self._btn_reims_upd)
+        self._start_reims_doctor_check()
 
         side.append(Gtk.Separator())
 
@@ -1254,14 +1260,31 @@ class OverviewWindow(Adw.ApplicationWindow):
             mem_gb = self._ram_options[self._dd_ram.get_selected()].rstrip("G") if hasattr(self, "_dd_ram") else "?"
 
         busy_srv = getattr(self, "_services_updating", False)
+        chk_reims = getattr(self, "_reims_checking", False)
+        ok_reims = getattr(self, "_reims_ready", True)
         for w in (self._dd_vm, self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
             w.set_sensitive(not running)
-        self._btn_vm_start.set_sensitive((not running) and (not busy_srv))
-        self._btn_vm_start.set_tooltip_text(tr("Запуск ВМ заблокирован: идёт обновление драйверов и служб") if busy_srv else "")
+        self._btn_vm_start.set_sensitive((not running) and (not busy_srv) and (not chk_reims) and ok_reims)
+        if chk_reims:
+            self._btn_vm_start.set_tooltip_text(tr("Проверка компонентов reims-ctl..."))
+        elif not ok_reims:
+            self._btn_vm_start.set_tooltip_text(getattr(self, "_reims_missing_msg", "") or tr("Не все компоненты установлены — нажмите Update reims-ctl"))
+        elif busy_srv:
+            self._btn_vm_start.set_tooltip_text(tr("Запуск ВМ заблокирован: идёт обновление драйверов и служб"))
+        else:
+            self._btn_vm_start.set_tooltip_text("")
         self._btn_tahoe_stop.set_sensitive(running)
 
         if running:
             self._vm_status.set_text((f"Status: {'Paused' if paused else 'Running'} ({mem_gb} GB)" if get_lang() == "en" else f"Статус: {'Пауза' if paused else 'Запущена'} ({mem_gb} GB)"))
+        elif chk_reims:
+            self._vm_status.set_text("Checking reims-ctl components..." if get_lang() == "en" else "Проверка компонентов reims-ctl...")
+        elif not ok_reims:
+            self._vm_status.set_markup(
+                "<span foreground='#ff9f0a'><b>⚠ Missing components! Run «Update reims-ctl»</b></span>"
+                if get_lang() == "en" else
+                "<span foreground='#ff9f0a'><b>⚠ Не все компоненты установлены! Нажмите «Update reims-ctl»</b></span>"
+            )
         else:
             self._vm_status.set_text((f"Status: Stopped ({mem_gb} GB)" if get_lang() == "en" else f"Статус: Стоп ({mem_gb} GB)"))
         return True
@@ -2423,6 +2446,53 @@ class OverviewWindow(Adw.ApplicationWindow):
             gb_val = mem_s.rstrip("G")
             self._vm_status.set_text(f"Status: Stopped ({gb_val} GB)" if get_lang() == "en" else f"Статус: Стоп ({gb_val} GB)")
         self._refresh_side_ui()
+
+    def _on_open_reims_updater(self, _btn) -> None:
+        def _run_and_recheck():
+            try:
+                p = subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"])
+                p.wait()
+            except Exception:
+                pass
+            GLib.idle_add(self._start_reims_doctor_check)
+        threading.Thread(target=_run_and_recheck, daemon=True).start()
+
+    def _start_reims_doctor_check(self) -> None:
+        self._reims_checking = True
+        self._refresh_side_ui()
+
+        def _worker():
+            fails = []
+            rc = self._reims_bin()
+            if not rc or not os.path.exists(rc):
+                fails.append("reims-ctl binary missing")
+            else:
+                qemu_p = os.path.expanduser("~/.local/share/reims-ctl/qemu/current/bin/qemu-system-x86_64")
+                if not os.path.isfile(qemu_p) and shutil.which("qemu-system-x86_64") is None:
+                    fails.append("QEMU hypervisor missing")
+                try:
+                    pr = subprocess.run([rc, "doctor"], capture_output=True, text=True, timeout=6)
+                    for ln in (pr.stdout + "\n" + pr.stderr).splitlines():
+                        if ln.strip().startswith("FAIL "):
+                            fails.append(ln.strip())
+                except Exception as ex:
+                    fails.append(str(ex))
+
+            def _apply():
+                self._reims_checking = False
+                self._reims_ready = (len(fails) == 0)
+                self._reims_missing_msg = "\n".join(fails[:4])
+                if hasattr(self, "_btn_reims_upd"):
+                    if self._reims_ready:
+                        self._btn_reims_upd.remove_css_class("suggested-action")
+                    else:
+                        self._btn_reims_upd.add_css_class("suggested-action")
+                self._refresh_side_ui()
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_vm_start_configured(self, _btn) -> None:
         if getattr(self, "_services_updating", False):
