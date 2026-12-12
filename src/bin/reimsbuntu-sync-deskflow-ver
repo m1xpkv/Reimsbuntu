@@ -1,0 +1,11 @@
+#!/bin/sh
+VER=$(dpkg-query -W -f='${Version}' deskflow 2>/dev/null)
+[ -z "$VER" ] && exit 0
+mkdir -p /etc/xdg/Deskflow
+printf '[General]\nenableUpdateCheck=false\ncloseToTray=true\n\n[core]\nlastVersion=%s\n' "$VER" > /etc/xdg/Deskflow/Deskflow.conf
+for u in /home/*; do
+    if [ -f "$u/.config/Deskflow/Deskflow.conf" ]; then
+        sed -i "s/^lastVersion=.*/lastVersion=$VER/" "$u/.config/Deskflow/Deskflow.conf"
+    fi
+done
+exit 0
