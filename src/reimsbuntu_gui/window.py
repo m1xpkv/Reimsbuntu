@@ -841,25 +841,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._sync_disp = False
 
     def _release_g305_to_linux(self):
-        cmd = (
-            "reims-ctl usb tahoe --remove 046d:c53f 2>/dev/null; "
-            "sleep 0.3; "
-            "for dev in /sys/bus/usb/devices/*; do "
-            "if [ -f \"$dev/idVendor\" ] && grep -q \"046d\" \"$dev/idVendor\" && grep -q \"c53f\" \"$dev/idProduct\"; then "
-            "bus=$(basename \"$dev\"); "
-            "for iface in /sys/bus/usb/devices/${bus}:*; do "
-            "echo $(basename \"$iface\") | sudo tee /sys/bus/usb/drivers/usbhid/bind 2>/dev/null; "
-            "done; fi; done"
-        )
-        subprocess.Popen(["bash", "-c", cmd])
+        pass
 
     def _on_g305_to_mac(self, _btn):
-        subprocess.Popen(["bash", "-c", "reims-ctl usb tahoe --add 046d:c53f 2>/dev/null"])
-        self._toasts.add_toast(Adw.Toast(title=tr("G305 передана в macOS"), timeout=2))
+        pass
 
     def _on_g305_to_linux(self, _btn):
-        self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
-        self._toasts.add_toast(Adw.Toast(title=tr("G305 возвращена в Linux"), timeout=2))
+        subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
 
     def _get_pactl_devices(self, kind: str) -> tuple:
         return self._list_pactl_devices(kind.rstrip("s"))
@@ -1046,8 +1034,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._toasts.add_toast(Adw.Toast(title=tr("Клиент Deskflow перезапущен в трей"), timeout=2))
 
     def _on_tahoe_run(self, _b, gb):
-        subprocess.Popen(["bash", "-c", f"reims-ctl usb tahoe --add 046d:c53f 2>/dev/null; (sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid /usr/local/bin/start-tahoe {gb} >/dev/null 2>&1 &"])
-        self._toasts.add_toast(Adw.Toast(title=f"Starting Tahoe ({gb} GB) + G305 to macOS..." if get_lang() == "en" else f"Запуск Tahoe ({gb} ГБ) + G305 в macOS...", timeout=3))
+        vm_name = self._selected_vm_name()
+        run_cmd = f"(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; if [ -x /usr/local/bin/start-tahoe ]; then setsid /usr/local/bin/start-tahoe {gb} >/dev/null 2>&1 & else setsid {self._find_reims_ctl()} start {vm_name} >/dev/null 2>&1 & fi"
+        subprocess.Popen(["bash", "-c", run_cmd])
+        self._toasts.add_toast(Adw.Toast(title=f"Starting {vm_name} ({gb} GB)..." if get_lang() == "en" else f"Запуск {vm_name} ({gb} ГБ)...", timeout=3))
         GLib.timeout_add(800, self._refresh_side_ui)
 
     def _on_tahoe_pause(self, _btn):
@@ -1061,7 +1051,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         cmd = 'PID=$(pgrep -f "/bin/[q]emu-system-x86_64"); [ -n "$PID" ] && kill -CONT $PID 2>/dev/null && kill -9 $PID 2>/dev/null; pkill -9 -f "[r]eims-ctl start tahoe" 2>/dev/null'
         subprocess.Popen(["bash", "-c", cmd])
         self._release_g305_to_linux(); subprocess.Popen(["killall", "deskflow", "deskflow-core"], stderr=subprocess.DEVNULL)
-        self._toasts.add_toast(Adw.Toast(title=tr("Tahoe остановлена, G305 возвращена в Linux"), timeout=2))
+        self._toasts.add_toast(Adw.Toast(title=tr("macOS VM остановлена"), timeout=2))
         GLib.timeout_add(300, self._refresh_side_ui)
 
     def _on_hibernate_clicked(self, _btn):
@@ -1114,13 +1104,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 st_txt = "⏸ Tahoe" if paused else "🟢 Tahoe"
                 _add_pill(st_txt, tr("macOS Tahoe активна"), accent=not paused)
 
-            try:
-                usb_out = subprocess.check_output(["reims-ctl", "usb", "tahoe"], stderr=subprocess.DEVNULL, timeout=0.4).decode()
-                g305_mac = "[x]" in [l for l in usb_out.splitlines() if "046d:c53f" in l][0]
-            except Exception:
-                g305_mac = False
-            if g305_mac:
-                _add_pill("🖱 macOS", tr("G305 в macOS (нажать для возврата в Linux)"), "reims-ctl usb tahoe --remove 046d:c53f")
+
 
             df_run = subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
             if hasattr(self, "_btn_df_left"):
