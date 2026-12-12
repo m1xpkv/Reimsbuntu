@@ -1144,8 +1144,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                     self._btn_df_left.add_css_class("suggested-action")
                 else:
                     self._btn_df_left.remove_css_class("suggested-action")
-            if df_run:
-                _add_pill("🔗 Deskflow", tr("Deskflow активен (нажать чтобы показать окно)"), "deskflow &")
+
 
             if os.path.exists("/tmp/tgpu.active"):
                 _add_pill("⚡ TGPU", tr("RTX 3050 зафиксирована на макс. частотах"))
