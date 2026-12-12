@@ -1417,7 +1417,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
     def _build_ota_btn(self) -> Gtk.Button:
         _ota_css = Gtk.CssProvider()
-        _ota_css.load_from_data(b"button.ota-alert { background: #f59e0b; background-image: none; color: #111827; font-weight: 800; border-radius: 8px; } button.ota-alert:hover { background: #fbbf24; }")
+        _ota_css.load_from_data(b"button.ota-alert { background: #f59e0b; background-image: none; color: #0f172a; font-weight: 800; border-radius: 8px; box-shadow: 0 0 8px rgba(245, 158, 11, 0.65); } button.ota-alert:hover { background: #fbbf24; }")
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _ota_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
         self._btn_ota = Gtk.Button(label=("↻ Обновить" if get_lang() == "ru" else "↻ Update"), tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
         self._btn_ota.add_css_class("flat")
@@ -1429,8 +1429,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._btn_ota.set_tooltip_text(tr("Проверить обновления системы (OTA GitHub)"))
             subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"])
         self._btn_ota.connect("clicked", _on_ota_click)
-        GLib.timeout_add_seconds(40, self._bg_check_ota_once)
-        GLib.timeout_add_seconds(5400, self._bg_check_ota_periodic)
+        GLib.timeout_add_seconds(5, self._bg_check_ota_once)
+        GLib.timeout_add_seconds(180, self._bg_check_ota_periodic)
         return self._btn_ota
 
     def _bg_check_ota_once(self) -> bool:
@@ -1460,7 +1460,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                     cur_sha = open(sha_file).read().strip()
                     if cur_sha and sha != cur_sha and hasattr(self, "_btn_ota"):
                         self._btn_ota.remove_css_class("flat")
-                        self._btn_ota.add_css_class("suggested-action")
+                        self._btn_ota.remove_css_class("suggested-action")
                         self._btn_ota.add_css_class("ota-alert")
                         self._btn_ota.set_tooltip_text(
                             "Доступно обновление Reimsbuntu! Нажмите для установки"
