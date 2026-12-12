@@ -65,3 +65,9 @@ for fs in run sys proc dev/pts dev; do
 done
 
 echo "DONE: Base rootfs with Linux Kernel & Drivers is ready at $ROOTFS"
+
+
+cat << 'UDEV_EOF' > "$ROOTFS/etc/udev/rules.d/99-reimsbuntu-show-drives.rules"
+ENV{ID_FS_USAGE}=="filesystem", ENV{ID_FS_TYPE}!="squashfs", ENV{ID_FS_TYPE}!="vfat", ENV{UDISKS_IGNORE}="0"
+SUBSYSTEM=="block", ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", ENV{UDISKS_IGNORE}="1"
+UDEV_EOF

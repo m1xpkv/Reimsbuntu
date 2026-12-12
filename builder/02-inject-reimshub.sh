@@ -264,3 +264,28 @@ Section "InputClass"
         Option "XkbOptions" "grp:alt_shift_toggle,grp:win_space_toggle"
 EndSection
 KBDEOF
+
+
+# Вшиваем плагин Nautilus ("Все диски и разделы" со шкалой памяти) и правила udev/polkit
+if [ -f "$SRC_DIR/nautilus-ext/reimsbuntu_drives.py" ]; then
+    mkdir -p "$ROOTFS/usr/share/nautilus-python/extensions"
+    cp -f "$SRC_DIR/nautilus-ext/reimsbuntu_drives.py" "$ROOTFS/usr/share/nautilus-python/extensions/reimsbuntu_drives.py"
+fi
+cat << 'UDEV_DRV' > "$ROOTFS/etc/udev/rules.d/99-reimsbuntu-show-drives.rules"
+ENV{ID_FS_USAGE}=="filesystem", ENV{ID_FS_TYPE}!="squashfs", ENV{ID_FS_TYPE}!="vfat", ENV{UDISKS_IGNORE}="0"
+SUBSYSTEM=="block", ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", ENV{UDISKS_IGNORE}="1"
+UDEV_DRV
+mkdir -p "$ROOTFS/etc/polkit-1/rules.d"
+cat << 'POL_DRV' > "$ROOTFS/etc/polkit-1/rules.d/10-reimsbuntu-udisks.rules"
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
+         action.id == "org.freedesktop.udisks2.encrypted-unlock") &&
+        subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
+POL_DRV
+mkdir -p "$ROOTFS/etc/skel/.config/gtk-3.0" "$ROOTFS/home/reimsbuntu/.config/gtk-3.0"
+echo 'file:///home/reimsbuntu/.local/share/reimsbuntu/Drives Все диски и разделы' > "$ROOTFS/home/reimsbuntu/.config/gtk-3.0/bookmarks"
+chown -R 1000:1000 "$ROOTFS/home/reimsbuntu/.config" 2>/dev/null || true
