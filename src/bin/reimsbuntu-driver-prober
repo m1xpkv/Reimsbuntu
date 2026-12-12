@@ -163,22 +163,25 @@ def probe_nvidia_driver(q: dict):
         q["need_nvidia_probe"] = 0
         open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
         return
+    log(f"[NVIDIA] Обнаружена видеокарта NVIDIA. Попытка установки проприетарного драйвера ({attempts + 1}/{max_att})...")
     set_ui_status("probing", f"Подбор драйвера NVIDIA ({attempts + 1}/{max_att})...")
-    subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV)
     if tried:
-        subprocess.call(["apt-get", "purge", "-y", tried[-1]], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.call(["apt-get", "purge", "-y", tried[-1]], env=APT_ENV)
     cands = [p for p in ("nvidia-driver-570", "nvidia-driver-550", "nvidia-driver-535") if p not in tried]
     if not cands:
         return
     next_pkg = cands[0]
+    log(f"[NVIDIA] Установка пакета {next_pkg}...")
     rc = subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", next_pkg], env=APT_ENV)
     tried.append(next_pkg)
     q["tried_pkgs"], q["attempts"] = tried, attempts + 1
     open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
     if rc == 0:
-        set_ui_status("rebooting", f"Установлен {next_pkg} — перезагрузка...")
-        time.sleep(3)
-        subprocess.Popen(["systemctl", "reboot"])
+        log(f"[NVIDIA] ✔ Пакет {next_pkg} успешно установлен! Перезагрузите ПК для активации драйвера NVIDIA.")
+        set_ui_status("ok", f"✔ Установлен {next_pkg} (требуется перезагрузка)")
+    else:
+        log(f"[NVIDIA] ⚠ Не удалось установить {next_pkg} (код {rc}).")
 
 def force_update_all_services():
     log("[UPDATE-ALL] === Запуск обновления всех служб и драйверов ===")
@@ -215,6 +218,17 @@ def main():
     verify_and_fix_cpu_power()
     verify_and_fix_suspend()
     probe_fan_modules()
+    has_nv_gpu = False
+    for dev in glob.glob("/sys/bus/pci/devices/*"):
+        try:
+            if open(f"{dev}/vendor").read().strip() == "0x10de" and open(f"{dev}/class").read().strip().startswith("0x03"):
+                has_nv_gpu = True
+                break
+        except Exception:
+            pass
+    if has_nv_gpu and not verify_nvidia_working() and not os.path.exists(QUEUE_FILE):
+        os.makedirs(os.path.dirname(QUEUE_FILE), exist_ok=True)
+        open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps({"need_nvidia_probe": 1, "attempts": 0, "max_attempts": 3, "tried_pkgs": []}, indent=2))
     if os.path.exists(QUEUE_FILE):
         try:
             probe_nvidia_driver(json.load(open(QUEUE_FILE, encoding="utf-8")))
