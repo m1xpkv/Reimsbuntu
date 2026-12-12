@@ -72,7 +72,7 @@ if changed:
     p.write_text(txt, encoding="utf-8")
 PY
     fi
-    (while true; do openbox --config-file "$HOME/.config/openbox/rc.xml" >>/tmp/openbox.log 2>&1; sleep 0.5; done) &
+    (while true; do openbox --sm-disable --config-file "$HOME/.config/openbox/rc.xml" >>/tmp/openbox.log 2>&1; sleep 0.3; wmctrl -r "Reimsbuntu" -b add,below 2>/dev/null || true; done) &
     sleep 0.3
 fi
 
