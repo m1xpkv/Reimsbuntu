@@ -17,7 +17,7 @@ Two rules the wiring depends on:
   straight back to the daemon.
 """
 from __future__ import annotations
-import threading
+import threading, shutil
 import glob
 import json
 import time
