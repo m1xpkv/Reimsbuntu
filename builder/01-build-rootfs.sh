@@ -52,7 +52,7 @@ apt-get install -y --no-install-recommends \
     intel-media-va-driver va-driver-all \
     pipewire pipewire-pulse wireplumber pulseaudio-utils \
     qemu-system-x86 qemu-utils ovmf cpu-checker \
-    msr-tools brightnessctl qterminal nautilus gvfs-backends gvfs-fuse \
+    msr-tools brightnessctl qterminal nautilus gvfs-backends gvfs-fuse udiskie udisks2 bluez rfkill network-manager wpasupplicant \
     systemd-zram-generator psmisc pciutils usbutils ubuntu-drivers-common curl wget git
 
 locale-gen en_US.UTF-8 ru_RU.UTF-8 uk_UA.UTF-8 de_DE.UTF-8 fr_FR.UTF-8 es_ES.UTF-8 pl_PL.UTF-8 tr_TR.UTF-8

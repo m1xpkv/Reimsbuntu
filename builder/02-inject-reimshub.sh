@@ -103,6 +103,25 @@ PYOB
 echo "=== [3/5] Creating direct X11 session (Wizard on Live ISO, Shell after install) ==="
 sudo cp -f /home/maxpkv/Desktop/Reimsbuntu-Source/bin/reimsbuntu-session "$ROOTFS/usr/local/bin/reimsbuntu-session"
 
+# Включаем системные службы NetworkManager и Bluetooth (без лишних GUI-апплетов)
+sudo chroot "$ROOTFS" systemctl enable NetworkManager bluetooth 2>/dev/null || true
+
+# Разрешаем пользователям групп plugdev/sudo монтировать любые разделы (внутренние и USB) через udisks2 без пароля
+sudo mkdir -p "$ROOTFS/etc/polkit-1/rules.d"
+cat << 'PKEOF' | sudo tee "$ROOTFS/etc/polkit-1/rules.d/10-reimsbuntu-udisks.rules" >/dev/null
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
+         action.id == "org.freedesktop.udisks2.encrypted-unlock") &&
+        (subject.isInGroup("plugdev") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+});
+PKEOF
+
+sudo chroot "$ROOTFS" apt-get purge -y blueman network-manager-gnome 2>/dev/null || true
+
+
 # Патчим системный шаблон Openbox (/etc/xdg/openbox/rc.xml и /etc/skel) для всех новых пользователей
 if [ -f "$ROOTFS/etc/xdg/openbox/rc.xml" ]; then
     sudo python3 - "$ROOTFS/etc/xdg/openbox/rc.xml" <<'PY'

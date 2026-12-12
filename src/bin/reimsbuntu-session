@@ -77,6 +77,7 @@ PY
 fi
 
 picom --backend xrender -b >/dev/null 2>&1 &
+command -v udiskie >/dev/null 2>&1 && udiskie --no-tray >/dev/null 2>&1 &
 /usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
 
 if [ ! -f /etc/reimsbuntu/installed ]; then
