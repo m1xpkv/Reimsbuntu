@@ -44,7 +44,7 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Screenshots
 
-| Reimsbuntu Shell & Corner HUD | Power Limits & Fan Control |
+| Reimsbuntu Shell & Corner HUD | 
 | :---: | :---: |
 | ![Reimsbuntu Shell & Corner HUD](docs/screenshots/desktop-hud.png) | 
 
