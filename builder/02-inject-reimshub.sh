@@ -214,7 +214,7 @@ rm -f /etc/xdg/autostart/*giga* /usr/share/applications/*giga* /usr/bin/gigactl-
 systemctl mask casper-md5check.service 2>/dev/null || true
 '
 
-sudo chown -R 1000:1000 "$ROOTFS/home/reims"
+sudo chown -R 1000:1000
 cleanup_mounts
 
 grep -q "^VERSION_CODENAME=" "$ROOTFS/etc/os-release" || echo "VERSION_CODENAME=resolute" >> "$ROOTFS/etc/os-release"
@@ -365,8 +365,20 @@ find "$ROOTFS/usr/lib/reimsbuntu" -type d -exec chmod 755 {} +
 find "$ROOTFS/usr/lib/reimsbuntu" -type f -exec chmod 644 {} +
 chmod 755 "$ROOTFS/usr/local/bin/"reimsbuntu-* "$ROOTFS/usr/local/bin/rb-save" "$ROOTFS/usr/local/bin/rb-back" 2>/dev/null || true
 
-rm -rf "$ROOTFS/home/m1xpkv" "$ROOTFS/home/reims" "$ROOTFS/root/.config/gh" "$ROOTFS/root/.ssh" "$ROOTFS/root/.bash_history" "$ROOTFS/var/backups/reimsbuntu-ota"
+rm -rf "$ROOTFS/home/m1xpkv" "$ROOTFS/root/.config/gh" "$ROOTFS/root/.ssh" "$ROOTFS/root/.bash_history" "$ROOTFS/var/backups/reimsbuntu-ota"
 mkdir -p "$ROOTFS/etc/skel/.config/openbox"
 cat << 'OB_AUTO' > "$ROOTFS/etc/skel/.config/openbox/autostart"
 setsid /usr/local/bin/reimsbuntu-failsafe-dock >/dev/null 2>&1 &
 OB_AUTO
+
+# Гарантированный автовход Live-сессии SDDM без пароля
+chroot "$ROOTFS" id -u reims >/dev/null 2>&1 || chroot "$ROOTFS" useradd -m -s /bin/bash -G sudo,adm,video,audio,plugdev,netdev,kvm reims
+chroot "$ROOTFS" passwd -d reims >/dev/null 2>&1 || true
+chroot "$ROOTFS" chown -R reims:reims /home/reims
+mkdir -p "$ROOTFS/etc/sddm.conf.d"
+cat << 'SDDM_AUTO' > "$ROOTFS/etc/sddm.conf.d/autologin.conf"
+[Autologin]
+User=reims
+Session=reimsbuntu.desktop
+Relogin=true
+SDDM_AUTO
