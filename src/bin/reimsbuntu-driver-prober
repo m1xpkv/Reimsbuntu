@@ -38,8 +38,8 @@ def has_internet() -> bool:
     return False
 
 def create_backup():
-    set_ui_status("updating", "Создание резервной копии перед обновлением...")
-    log("[BACKUP] Создаём точку отката в /var/backups/reimsbuntu-last...")
+    set_ui_status("updating", "Creating backup before updating...")
+    log("[BACKUP] Creating rollback point in /var/backups/reimsbuntu-last...")
     try:
         shutil.rmtree(BACKUP_DIR, ignore_errors=True)
         os.makedirs(f"{BACKUP_DIR}/bin", exist_ok=True)
@@ -53,17 +53,17 @@ def create_backup():
                 shutil.copy2(b_src, f"{BACKUP_DIR}/bin/{b_name}")
         if os.path.isdir("/opt/throttled"):
             shutil.copytree("/opt/throttled", f"{BACKUP_DIR}/opt_throttled", dirs_exist_ok=True)
-        log("[BACKUP] ✔ Резервная копия сохранена.")
+        log("[BACKUP] ✔ Backup saved.")
     except Exception as e:
-        log(f"[BACKUP] ⚠ Предупреждение: {e}")
+        log(f"[BACKUP] ⚠ Warning: {e}")
 
 def rollback_from_backup():
     if not os.path.isdir(BACKUP_DIR):
-        set_ui_status("offline", "Резервная копия не найдена")
-        log("[ROLLBACK] ✖ Каталог /var/backups/reimsbuntu-last отсутствует.")
+        set_ui_status("offline", "Backup not found")
+        log("[ROLLBACK] ✖ Directory /var/backups/reimsbuntu-last is missing.")
         return
-    set_ui_status("updating", "Восстановление служб и конфигов из бэкапа...")
-    log("[ROLLBACK] Начинаем откат из /var/backups/reimsbuntu-last...")
+    set_ui_status("updating", "Restoring services and configs from backup...")
+    log("[ROLLBACK] Starting rollback from /var/backups/reimsbuntu-last...")
     try:
         for fname in os.listdir(f"{BACKUP_DIR}/etc"):
             dst_dir = "/etc/modules-load.d" if "hwmon" in fname else ("/etc/tmpfiles.d" if "sleep" in fname else "/etc")
@@ -77,26 +77,26 @@ def rollback_from_backup():
             shutil.copytree(f"{BACKUP_DIR}/opt_throttled", "/opt/throttled", dirs_exist_ok=True)
         for svc in ("throttled", "power-profiles-daemon", "gigactl", "reimsbuntud"):
             subprocess.call(["systemctl", "restart", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        log("[ROLLBACK] ✔ Система восстановлена из последнего бэкапа!")
-        set_ui_status("ok", "✔ Откат из бэкапа выполнен")
+        log("[ROLLBACK] ✔ System restored from last backup!")
+        set_ui_status("ok", "✔ Rollback completed")
     except Exception as e:
-        log(f"[ROLLBACK] ✖ Ошибка отката: {e}")
-        set_ui_status("offline", f"Ошибка отката: {e}")
+        log(f"[ROLLBACK] ✖ Rollback error: {e}")
+        set_ui_status("offline", f"Rollback error: {e}")
 def ensure_base_tools() -> bool:
     req = {"brightnessctl": "brightnessctl", "ddcutil": "ddcutil", "redshift": "redshift", "powerprofilesctl": "power-profiles-daemon"}
     subprocess.call(["modprobe", "i2c-dev"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     missing = [pkg for b, pkg in req.items() if shutil.which(b) is None]
     if not missing:
-        log("[BASE-TOOLS] ✔ Все базовые утилиты установлены.")
+        log("[BASE-TOOLS] ✔ All base utilities are installed.")
         return True
     if not has_internet():
-        set_ui_status("offline", f"Подключите Wi-Fi для установки: {', '.join(missing)}")
+        set_ui_status("offline", f"Connect Wi-Fi to install: {', '.join(missing)}")
         raise SystemExit(1)
-    set_ui_status("probing", f"Установка утилит: {', '.join(missing)}...")
+    set_ui_status("probing", f"Installing utilities: {', '.join(missing)}...")
     subprocess.call(["bash", "-c", "grep -q nameserver /etc/resolv.conf || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf"])
     subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if subprocess.call(["apt-get", "install", "-y", "--no-install-recommends"] + missing, env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-        log(f"[BASE-TOOLS] ✔ Установлены: {', '.join(missing)}")
+        log(f"[BASE-TOOLS] ✔ Installed: {', '.join(missing)}")
         return True
     raise SystemExit(1)
 
@@ -137,9 +137,9 @@ def verify_and_fix_suspend():
                 open(mem_sleep, "w").write("deep")
                 os.makedirs("/etc/tmpfiles.d", exist_ok=True)
                 open("/etc/tmpfiles.d/reimsbuntu-sleep.conf", "w").write("w /sys/power/mem_sleep - - - - deep\n")
-                log("[SLEEP-PROBE] ✔ Активирован сон S3 (deep).")
+                log("[SLEEP-PROBE] ✔ S3 (deep) sleep enabled.")
         except Exception as e:
-            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
+            log(f"[NVIDIA] ✖ Driver check error: {e}")
     if verify_nvidia_working():
         for svc in ("nvidia-suspend.service", "nvidia-hibernate.service", "nvidia-resume.service"):
             subprocess.call(["systemctl", "enable", svc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -163,13 +163,13 @@ def probe_nvidia_driver(q: dict):
     attempts, max_att, tried = int(q.get("attempts", 0)), int(q.get("max_attempts", 3)), list(q.get("tried_pkgs", []))
     if attempts >= max_att or not has_internet():
         if not has_internet():
-            set_ui_status("offline", "Подключите Wi-Fi для автоподбора драйвера NVIDIA")
+            set_ui_status("offline", "Connect Wi-Fi for NVIDIA driver auto-install")
             raise SystemExit(1)
         q["need_nvidia_probe"] = 0
         open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
         return
-    log(f"[NVIDIA] Обнаружена видеокарта NVIDIA. Попытка установки проприетарного драйвера ({attempts + 1}/{max_att})...")
-    set_ui_status("probing", f"Подбор драйвера NVIDIA ({attempts + 1}/{max_att})...")
+    log(f"[NVIDIA] NVIDIA GPU detected. Attempting proprietary driver install ({attempts + 1}/{max_att})...")
+    set_ui_status("probing", f"Probing NVIDIA driver ({attempts + 1}/{max_att})...")
     subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV)
     if tried:
         subprocess.call(["apt-get", "purge", "-y", tried[-1]], env=APT_ENV)
@@ -177,7 +177,7 @@ def probe_nvidia_driver(q: dict):
     if not cands:
         return
     next_pkg = cands[0]
-    log(f"[NVIDIA] Установка пакета {next_pkg}...")
+    log(f"[NVIDIA] Installing package {next_pkg}...")
     kver = os.uname().release
     subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", f"linux-headers-{kver}", "dkms"], env=APT_ENV)
     rc = subprocess.call(["apt-get", "install", "-y", "--no-install-recommends", next_pkg], env=APT_ENV)
@@ -185,24 +185,24 @@ def probe_nvidia_driver(q: dict):
     q["tried_pkgs"], q["attempts"] = tried, attempts + 1
     open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps(q, indent=2))
     if rc == 0:
-        log("[NVIDIA] Обновление initramfs для блокировки nouveau...")
+        log("[NVIDIA] Updating initramfs to blacklist nouveau...")
         subprocess.call(["update-initramfs", "-u"], env=APT_ENV)
-        log(f"[NVIDIA] ✔ Пакет {next_pkg} успешно установлен! Перезагрузите ПК для активации драйвера NVIDIA.")
-        set_ui_status("ok", f"✔ Установлен {next_pkg} (требуется перезагрузка)")
+        log(f"[NVIDIA] ✔ Пакет {next_pkg} installed successfully! Reboot PC to activate NVIDIA driver.")
+        set_ui_status("ok", f"✔ Installed {next_pkg} (reboot required)")
     else:
-        log(f"[NVIDIA] ⚠ Не удалось установить {next_pkg} (код {rc}).")
+        log(f"[NVIDIA] ⚠ Failed to install {next_pkg} (exit code {rc}).")
 
 def force_update_all_services():
-    log("[UPDATE-ALL] === Запуск обновления всех служб и драйверов ===")
+    log("[UPDATE-ALL] === Updating all services and drivers ===")
     if not has_internet():
-        set_ui_status("offline", "Нет интернета: невозможно обновить службы")
+        set_ui_status("offline", "No internet: unable to update services")
         return
     create_backup()
-    set_ui_status("updating", "Обновление списков пакетов apt...")
+    set_ui_status("updating", "Updating apt package lists...")
     subprocess.call(["bash", "-c", "grep -q nameserver /etc/resolv.conf || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf"])
     subprocess.call(["apt-get", "-o", "Acquire::http::Timeout=15", "update", "-qq"], env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     pkgs = ["brightnessctl", "ddcutil", "redshift", "power-profiles-daemon", "msr-tools", "mesa-vulkan-drivers", "linux-firmware"]
-    set_ui_status("updating", "Обновление драйверов и системных утилит...")
+    set_ui_status("updating", "Updating drivers and system utilities...")
     subprocess.call(["apt-get", "install", "-y", "--only-upgrade", "--no-install-recommends"] + pkgs, env=APT_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if os.path.isdir("/opt/throttled"):
         subprocess.call(["systemctl", "restart", "throttled"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -213,8 +213,8 @@ def force_update_all_services():
     ensure_base_tools()
     verify_and_fix_cpu_power()
     verify_and_fix_suspend()
-    log("[UPDATE-ALL] ✔ Все службы и драйверы успешно обновлены!")
-    set_ui_status("ok", "✔ Все службы и драйверы успешно обновлены")
+    log("[UPDATE-ALL] ✔ All services and drivers updated!")
+    set_ui_status("ok", "✔ All services and drivers updated")
 
 def main(force_probe: bool = False):
     if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
@@ -226,8 +226,8 @@ def main(force_probe: bool = False):
         except Exception: pass
     if os.path.exists(FIRST_DONE) and not os.path.exists(QUEUE_FILE):
         return
-    set_ui_status("probing", "Первичная настройка драйверов и служб...")
-    log("[FIRST-BOOT] Запуск первичной проверки драйверов...")
+    set_ui_status("probing", "Initial hardware & driver setup...")
+    log("[FIRST-BOOT] Running hardware driver probe...")
     ensure_base_tools()
     verify_and_fix_cpu_power()
     verify_and_fix_suspend()
@@ -239,7 +239,7 @@ def main(force_probe: bool = False):
                 has_nv_gpu = True
                 break
         except Exception as e:
-            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
+            log(f"[NVIDIA] ✖ Driver check error: {e}")
     if has_nv_gpu and not verify_nvidia_working() and not os.path.exists(QUEUE_FILE):
         os.makedirs(os.path.dirname(QUEUE_FILE), exist_ok=True)
         open(QUEUE_FILE, "w", encoding="utf-8").write(json.dumps({"need_nvidia_probe": 1, "attempts": 0, "max_attempts": 3, "tried_pkgs": []}, indent=2))
@@ -249,11 +249,11 @@ def main(force_probe: bool = False):
         except SystemExit:
             raise
         except Exception as e:
-            log(f"[NVIDIA] ✖ Ошибка проверки драйвера: {e}")
+            log(f"[NVIDIA] ✖ Driver check error: {e}")
     os.makedirs(os.path.dirname(FIRST_DONE), exist_ok=True)
     open(FIRST_DONE, "w").write("1")
-    log("[FIRST-BOOT] ✔ Первичная настройка драйверов завершена.")
-    set_ui_status("ok", "✔ Первичная настройка драйверов завершена")
+    log("[FIRST-BOOT] ✔ Hardware driver setup completed.")
+    set_ui_status("ok", "✔ Hardware driver setup completed")
 
 if __name__ == "__main__":
     if os.environ.get("REIMS_INHIBITED") != "1" and shutil.which("systemd-inhibit"):
