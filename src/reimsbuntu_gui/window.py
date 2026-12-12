@@ -25,7 +25,7 @@ import math
 
 import os
 import re
-import subprocess
+import subprocess, threading
 import gi
 
 gi.require_version("Gtk", "4.0")

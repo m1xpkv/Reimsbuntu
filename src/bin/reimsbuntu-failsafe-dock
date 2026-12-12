@@ -6,7 +6,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 def is_ru():
-    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+    return "ru" in (os.environ.get("LANG", "") or locale.getlocale()[0] or "").lower()
 
 class FailsafeDock(Adw.ApplicationWindow):
     def __init__(self, app):
@@ -16,13 +16,15 @@ class FailsafeDock(Adw.ApplicationWindow):
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_focusable(False)
+        self.set_can_focus(False)
+        self._was_shell_alive = None
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         box.add_css_class("failsafe-dock")
         box.set_margin_top(4); box.set_margin_bottom(4)
         box.set_margin_start(6); box.set_margin_end(6)
 
-        btn_rb = Gtk.Button(label="⏪ Откат" if ru else "⏪ Rollback")
+        btn_rb = Gtk.Button(label="⏪ Откат Shell" if ru else "⏪ Rollback Shell")
         btn_rb.add_css_class("fs-btn")
         btn_rb.connect("clicked", self._on_rollback)
         box.append(btn_rb)
@@ -38,23 +40,31 @@ class FailsafeDock(Adw.ApplicationWindow):
         box.append(btn_tm)
 
         self.set_content(box)
-        GLib.timeout_add(120, self._pin_to_desktop)
-        GLib.timeout_add(2000, self._keep_below)
+        GLib.timeout_add(150, self._watch_shell_state)
+        GLib.timeout_add(1500, self._watch_shell_state)
 
-    def _keep_below(self):
-        subprocess.Popen(["bash", "-c", "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,below,sticky,skip_taskbar,skip_pager 2>/dev/null || true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def _watch_shell_state(self):
+        alive = subprocess.call(["pgrep", "-f", "/usr/bin/reimsbuntu-gui"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        if alive != self._was_shell_alive:
+            self._was_shell_alive = alive
+            if not alive:
+                # Если Shell упал — поднимаем аварийный док поверх всех окон в центр экрана
+                self.present()
+                subprocess.Popen([
+                    "bash", "-c",
+                    "wmctrl -r 'ReimsbuntuFailsafeDock' -b remove,below 2>/dev/null; "
+                    "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,above,sticky 2>/dev/null; "
+                    "RES=$(xrandr 2>/dev/null | awk '/\\*/{print $1; exit}'); W=${RES%x*}; H=${RES#*x}; "
+                    "[ -n \"$W\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,$(((W-260)/2)),$(((H-40)/2)),-1,-1 2>/dev/null || true"
+                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                # Когда Shell работает — прячем на нижний слой без перехвата фокуса
+                subprocess.Popen([
+                    "bash", "-c",
+                    "wmctrl -r 'ReimsbuntuFailsafeDock' -b remove,above 2>/dev/null; "
+                    "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,below,sticky,skip_taskbar,skip_pager 2>/dev/null || true"
+                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
-
-    def _pin_to_desktop(self):
-        subprocess.Popen([
-            "bash", "-c",
-            "wmctrl -r 'ReimsbuntuFailsafeDock' -b add,below,sticky,skip_taskbar,skip_pager 2>/dev/null; "
-            "RES=$(xrandr 2>/dev/null | awk '/\\*/{print $1; exit}'); "
-            "W=${RES%x*}; H=${RES#*x}; "
-            "[ -n \"$W\" ] && wmctrl -r 'ReimsbuntuFailsafeDock' -e 0,$(((W-240)/2)),$(((H-40)/2)),-1,-1 2>/dev/null; "
-            "wmctrl -a 'Reimsbuntu' 2>/dev/null || true"
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return False
 
     def _on_rollback(self, btn):
         btn.set_sensitive(False)
@@ -70,10 +80,10 @@ class App(Adw.Application):
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         css = Gtk.CssProvider()
         css.load_from_data(b"""
-            window, .background { background-color: rgba(14, 17, 23, 0.30); border-radius: 10px; }
-            .failsafe-dock { background-color: rgba(18, 22, 30, 0.40); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 10px; }
-            button.fs-btn { background: rgba(255, 255, 255, 0.06); color: rgba(235, 240, 248, 0.85); border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 7px; padding: 2px 8px; min-height: 22px; font-size: 11px; font-weight: 500; }
-            button.fs-btn:hover { background: rgba(59, 130, 246, 0.35); border-color: rgba(96, 165, 250, 0.55); }
+            window, .background { background-color: rgba(14, 17, 23, 0.75); border-radius: 10px; }
+            .failsafe-dock { background-color: rgba(18, 22, 30, 0.85); border: 1px solid rgba(255, 159, 10, 0.45); border-radius: 10px; }
+            button.fs-btn { background: rgba(255, 255, 255, 0.10); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 7px; padding: 3px 9px; min-height: 24px; font-size: 11px; font-weight: 600; }
+            button.fs-btn:hover { background: rgba(59, 130, 246, 0.45); }
         """)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     def do_activate(self):
