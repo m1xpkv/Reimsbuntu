@@ -45,7 +45,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
         self.add_css_class("update-win")
         self.set_default_size(510, 500)
         self.set_resizable(False)
-        self._latest_tag = "1.1.0-beta"
+        self._latest_tag = "1.2.0-stable"
         self._latest_sha = ""
         self._installed_done = False
 
@@ -133,7 +133,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
                 return open("/etc/reimsbuntu-release").read().strip()
         except Exception:
             pass
-        return "1.1.0-beta"
+        return "1.2.0-stable"
 
     def _log(self, text):
         end = self.buf.get_end_iter()
@@ -179,7 +179,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
                     if m:
                         updates_list.append(f"• {m}")
 
-                tag = "v1.1.0-beta"
+                tag = "v1.2.0"
                 rel_notes = ""
                 try:
                     req2 = urllib.request.Request(f"https://{host}/{repo}/releases", headers={"User-Agent": "Reimsbuntu-Updater-UI"})
