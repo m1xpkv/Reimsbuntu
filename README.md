@@ -33,14 +33,12 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Features
 
-* **Built-in GTK4/Libadwaita OTA Update Center (`reimsbuntu-update-ui`):** Bilingual (English / Russian) graphical Update Center launched from the top bar (`🔄`) with live download progress bar, release notes viewer, latest updates feed, and **Reboot Now / Reboot Later** actions — zero background daemons.
-* **Unified Wi-Fi & Bluetooth Connection Center (`reimsbuntu-netcenter`):** Single Quick Tools button and tray indicator for scanning/connecting Wi-Fi networks (`NetworkManager`) and pairing Bluetooth devices (`BlueZ` / `btusb`) out of the box.
-* **Clean Header & System Tray Clock:** System clock with full date tooltip integrated into the bottom-right system tray alongside live network/hardware pills, plus click-empty-space **Show Desktop** window toggling and single-workspace polish.
-* **Out-of-the-Box CPU Power Limits (`TDP`) & `TURBOBOOST`:** Pre-configured `udev` and `sudoers` rules for instant Intel RAPL / AMD RAPL wattage telemetry, PL1/PL2 power limits, and one-click `TURBOBOOST` control with live Corner HUD overlay.
-* **On-Demand Browser & Modern File Manager:** Topbar `🌐 Browser` launcher with one-click Chromium setup, `nautilus` file manager with `Papirus-Dark` icons, and passwordless USB/partition automounting (`udisks2` + `udiskie` + `polkit`).
-* **Universal Display Control & Smart Installer:** Smooth laptop backlight and external monitor (`DDC/CI`) brightness + Redshift (`6500K–2500K`), `Alt+Shift` / `Win+Space` keyboard switching, `ZRAM (zstd 100%)`, and `os-prober` Dual-Boot support.
-
----
+- **Linux 7.3 OEM Kernel & Zero-Background Architecture:** Powered by the **Linux 7.3.0-1007-oem** kernel with native `/dev/kvm`, `udmabuf`, and `VFIO` support on an ultra-lightweight **X11 / Openbox + GTK4 / Libadwaita** stack (~500 MB idle RAM).
+- **Complete Reims (macOS KVM/VFIO) Control Center:** Hardware-aware VM recommendations (RAM, CPU cores, Vulkan GPU, native display resolution), live USB passthrough checkboxes (excluding mouse/Bluetooth), disk/audio/display controller selector, `Capture input` toggle with `evdev` hotkey daemon (`Ctrl+Alt+G`), and an integrated **Reims-ctl & vGPU Updater**.
+- **Seamless Input & Clipboard Sharing (Deskflow Manager):** Built-in GTK4 installer and GitHub release manager for **Deskflow**, with automatic update-popup suppression, bottom system tray integration, and live dark/light theme synchronization.
+- **OTA Update Center with Instant Snapshot Rollback:** Bilingual (English / Russian) graphical Update Center (`reimsbuntu-update-ui`) with automatic pre-update snapshots, a one-click **Rollback** action, and an independent desktop failsafe dock.
+- **Hardware Power Limits (TDP), Cooling & On-Demand Utilities:** Universal Intel/AMD RAPL wattage telemetry, PL1/PL2 power limits, one-click `TURBOBOOST` and `TGPU` controls, corner HUD overlay, `Device Manager`, and on-demand GTK4 `Task Manager (Resources)` with zero background overhead.
+- **Unified Connectivity, Display & Smart Installer:** Single Wi-Fi & Bluetooth Connection Center (`reimsbuntu-netcenter`), laptop/DDC-CI brightness + Redshift, ZRAM (`zstd` 100%), and a graphical Dual-Boot installer (`Reimsbuntu-Installer.py`).
 
 ## Screenshots
 
