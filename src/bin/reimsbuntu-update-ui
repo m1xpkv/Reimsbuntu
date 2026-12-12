@@ -143,7 +143,7 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
 
     def _on_left_clicked(self, _btn):
         if self._installed_done:
-            subprocess.Popen(["pkill", "-f", "/usr/bin/reimsbuntu-gui"])
+            subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui; pkill -f reimsbuntu-tray; sleep 0.4; nohup /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &"])
             self.close()
         else:
             self.check_updates()
