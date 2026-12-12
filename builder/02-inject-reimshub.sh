@@ -365,7 +365,7 @@ find "$ROOTFS/usr/lib/reimsbuntu" -type d -exec chmod 755 {} +
 find "$ROOTFS/usr/lib/reimsbuntu" -type f -exec chmod 644 {} +
 chmod 755 "$ROOTFS/usr/local/bin/"reimsbuntu-* "$ROOTFS/usr/local/bin/rb-save" "$ROOTFS/usr/local/bin/rb-back" 2>/dev/null || true
 
-rm -rf "$ROOTFS/home/m1xpkv" "$ROOTFS/root/.config/gh" "$ROOTFS/root/.ssh" "$ROOTFS/root/.bash_history" "$ROOTFS/var/backups/reimsbuntu-ota"
+rm -rf "$ROOTFS/home/m1xpkv" "$ROOTFS/home/reims" "$ROOTFS/root/.config/gh" "$ROOTFS/root/.ssh" "$ROOTFS/root/.bash_history" "$ROOTFS/var/backups/reimsbuntu-ota"
 mkdir -p "$ROOTFS/etc/skel/.config/openbox"
 cat << 'OB_AUTO' > "$ROOTFS/etc/skel/.config/openbox/autostart"
 setsid /usr/local/bin/reimsbuntu-failsafe-dock >/dev/null 2>&1 &

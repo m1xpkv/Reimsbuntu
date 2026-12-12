@@ -359,7 +359,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         c3, b3 = self._make_card()
         self.lu_t = Gtk.Label(xalign=0.0); self.lu_t.add_css_class("title-2")
         g = Gtk.Grid(column_spacing=12, row_spacing=10)
-        self.lu_n = Gtk.Label(xalign=0.0); self.eu = Gtk.Entry(text="m1xpkv", hexpand=True)
+        self.lu_n = Gtk.Label(xalign=0.0); self.eu = Gtk.Entry(text="user", hexpand=True)
         self.lu_p = Gtk.Label(xalign=0.0); self.ep = Gtk.PasswordEntry(show_peek_icon=True, hexpand=True)
         self.lu_h = Gtk.Label(xalign=0.0); self.eh = Gtk.Entry(text="reimsbuntu", hexpand=True)
         g.attach(self.lu_n, 0, 0, 1, 1); g.attach(self.eu, 1, 0, 1, 1)
@@ -609,7 +609,7 @@ class ReimsbuntuInstaller(Adw.ApplicationWindow):
         self.cancel_flag = False
         self.stack.set_visible_child_name("install")
         dev = self.drives[self.dd_drv.get_selected()][0]
-        usr = self.eu.get_text().strip() or "m1xpkv"
+        usr = self.eu.get_text().strip() or "user"
         pwd = self.ep.get_text()
         host = self.eh.get_text().strip() or "reimsbuntu"
         use_zram, autologin = self.chk_zr.get_active(), self.chk_al.get_active()
