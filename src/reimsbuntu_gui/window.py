@@ -1798,6 +1798,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if pgrep -x deskflow >/dev/null 2>&1; then setsid deskflow >/dev/null 2>&1 & else setsid deskflow --minimized >/dev/null 2>&1 & sleep 0.3; setsid deskflow >/dev/null 2>&1 & fi"]))
         left.append(self._btn_df_left)
 
+        btn_restart_shell = Gtk.Button(
+            label=tr("⟳ Перезапустить оболочку"),
+            tooltip_text=tr("Перезапустить панель Reimsbuntu Shell и системный трей")
+        )
+        btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui; pkill -f reimsbuntu-tray; sleep 0.4; nohup /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &"]))
+        left.append(btn_restart_shell)
+
         left.append(Gtk.Separator())
         hk_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         hk_card.add_css_class("card")

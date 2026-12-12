@@ -17,6 +17,9 @@ def set_lang(lang: str) -> None:
         f.write(lang if lang in ("en", "ru") else "en")
 
 _TRANS = {
+    "⟳ Перезапустить оболочку": "⟳ Restart Reimsbuntu Shell",
+    "Перезапустить панель Reimsbuntu Shell и системный трей": "Restart Reimsbuntu Shell and system tray",
+
     "📡 Центр подключений": "📡 Connection Center",
     "Управление Wi-Fi и Bluetooth": "Manage Wi-Fi and Bluetooth",
     "Открыть или установить браузер Chromium": "Open or install Chromium browser",
