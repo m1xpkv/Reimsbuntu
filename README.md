@@ -75,13 +75,13 @@ Reimsbuntu 1.2 Stable includes a built-in **Over-The-Air (OTA) Update Center** (
 
 Comparison of running a **macOS QEMU/KVM Virtual Machine (`reims-ctl`)** on identical hardware (**Intel Core i5-12500H, 16 GB RAM, NVMe SSD**) across **Windows (`reims-go`)**, **Standard Ubuntu Desktop (GNOME)**, and **Reimsbuntu 1.2 Stable**:
 
-| Metric | Windows 11 (`reims-go`) | Ubuntu Desktop (GNOME) | ![Reimsbuntu](docs/badges/hl-hdr.svg) | ⚡ **Reimsbuntu Gain (%)** |
+| Metric | Windows 11 (`reims-go`) | Ubuntu Desktop (GNOME) | ![Reimsbuntu](docs/badges/hl-hdr.svg?raw=true) | ⚡ **Reimsbuntu Gain (%)** |
 | :--- | :---: | :---: | :---: | :--- |
-| **Idle Host OS RAM Footprint** | ~4,800 MB | ~2,200 MB | ![~500 MB](docs/badges/hl-ram.svg) | **`-77% RAM`** vs Ubuntu / **`-89% RAM`** vs Windows |
-| **Free RAM Available for macOS VM** | ~11.2 GB | ~13.8 GB | ![~15.5 GB](docs/badges/hl-vm.svg) | **`+12% VM RAM`** vs Ubuntu / **`+38%`** vs Windows |
-| **Virtualization & GPU Backend** | WHPX / Software Display | KVM / VFIO (with GNOME) | ![KVM](docs/badges/hl-gpu.svg)<br>*(Zero-Daemon X11)* | **`+35%–55%`** UI & GPU throughput vs Windows |
-| **CPU Scheduler & VM Latency** | High (Defender, Indexing, DWM) | Moderate (GNOME Shell, Snapd, Tracker) | ![Latency](docs/badges/hl-lat.svg)<br>*(No daemons + RAPL TDP)* | **`+8%–14%`** lower latency / higher FPS vs Ubuntu |
-| **Cold Boot to Desktop** | ~18–25 sec | ~14–18 sec | ![Boot](docs/badges/hl-boot.svg) | **`~60% faster`** vs Ubuntu / **`~72% faster`** vs Windows |
+| **Idle Host OS RAM Footprint** | ~4,800 MB | ~2,200 MB | ![~500 MB](docs/badges/hl-ram.svg?raw=true) | **`-77% RAM`** vs Ubuntu / **`-89% RAM`** vs Windows |
+| **Free RAM Available for macOS VM** | ~11.2 GB | ~13.8 GB | ![~15.5 GB](docs/badges/hl-vm.svg?raw=true) | **`+12% VM RAM`** vs Ubuntu / **`+38%`** vs Windows |
+| **Virtualization & GPU Backend** | WHPX / Software Display | KVM / VFIO (with GNOME) | ![KVM](docs/badges/hl-gpu.svg?raw=true)<br>*(Zero-Daemon X11)* | **`+35%–55%`** UI & GPU throughput vs Windows |
+| **CPU Scheduler & VM Latency** | High (Defender, Indexing, DWM) | Moderate (GNOME Shell, Snapd, Tracker) | ![Latency](docs/badges/hl-lat.svg?raw=true)<br>*(No daemons + RAPL TDP)* | **`+8%–14%`** lower latency / higher FPS vs Ubuntu |
+| **Cold Boot to Desktop** | ~18–25 sec | ~14–18 sec | ![Boot](docs/badges/hl-boot.svg?raw=true) | **`~60% faster`** vs Ubuntu / **`~72% faster`** vs Windows |
 
 > **Why Reimsbuntu is faster for `reims-ctl`:** The entire host desktop environment (`Xorg + Openbox + Reimsbuntu GTK4 Shell + Tray`) consumes only **~500 MB of RAM** with zero background indexing or telemetry services, leaving over **96% of your physical memory** and direct hardware `KVM/VFIO` bandwidth dedicated to your macOS virtual machine.
 
