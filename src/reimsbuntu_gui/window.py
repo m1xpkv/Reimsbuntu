@@ -1785,8 +1785,11 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
         left.append(btn_netcenter)
 
-        btn_devmgr = Gtk.Button(label=tr("🧩 Диспетчер устройств"), tooltip_text=tr("Оборудование компьютера, PCI/USB и состояние драйверов"))
-        btn_devmgr.connect("clicked", self._on_open_device_manager)
+        btn_devmgr = Gtk.Button(
+            label="🧩 Device Manager" if get_lang() == "en" else "🧩 Диспетчер устройств",
+            tooltip_text="Hardware controllers, PCI/USB & kernel drivers" if get_lang() == "en" else "Оборудование компьютера, PCI/USB и состояние драйверов"
+        )
+        btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
         left.append(btn_devmgr)
 
         left.append(self._build_audio_panel())
@@ -2157,160 +2160,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         ]
         subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._refresh_side_ui()
-
-    def _on_open_device_manager(self, _btn) -> None:
-        try:
-            import threading
-            dlg = Gtk.Window(title=tr("Диспетчер устройств"), transient_for=self, modal=False, default_width=700, default_height=500)
-            root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=14, margin_bottom=14, margin_start=16, margin_end=16)
-
-            hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            lbl_h = Gtk.Label(label=tr("Оборудование компьютера и состояние драйверов"), xalign=0.0, hexpand=True)
-            lbl_h.add_css_class("title-3")
-            hdr_box.append(lbl_h)
-            root_box.append(hdr_box)
-
-            scr = Gtk.ScrolledWindow(vexpand=True)
-            list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            scr.set_child(list_box)
-            root_box.append(scr)
-
-            def _populate():
-                ch = list_box.get_first_child()
-                while ch:
-                    nxt = ch.get_next_sibling()
-                    list_box.remove(ch)
-                    ch = nxt
-                lbl_load = Gtk.Label(label=tr("Сканирование шины PCI и USB..."), xalign=0.0)
-                lbl_load.add_css_class("dim-label")
-                list_box.append(lbl_load)
-
-                def _scan_worker():
-                    lspci_map = {}
-                    try:
-                        out = subprocess.check_output(["lspci", "-nn"], stderr=subprocess.DEVNULL, text=True, timeout=2.0)
-                        for line in out.splitlines():
-                            if " " in line:
-                                sl, desc = line.split(" ", 1)
-                                lspci_map[sl] = desc
-                    except Exception:
-                        pass
-
-                    unknown_items = []
-                    ok_items = []
-
-                    for dev in sorted(glob.glob("/sys/bus/pci/devices/*")):
-                        try:
-                            slot = os.path.basename(dev).removeprefix("0000:")
-                            cls = open(f"{dev}/class").read().strip()
-                            ven = open(f"{dev}/vendor").read().strip()[2:]
-                            did = open(f"{dev}/device").read().strip()[2:]
-                            drv_p = f"{dev}/driver"
-                            drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
-                            title = lspci_map.get(slot, f"PCI Device [{ven}:{did}] (class {cls})")
-                            if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
-                                reason = tr("Нет драйвера ядра") if not drv else tr("Активен открытый драйвер nouveau (рекомендуется NVIDIA)")
-                                unknown_items.append((f"[{slot}] {title}", reason))
-                            else:
-                                ok_items.append((f"[{slot}] {title}", f"Driver: {drv}"))
-                        except Exception:
-                            pass
-
-                    for udev in sorted(glob.glob("/sys/bus/usb/devices/[0-9]-[0-9]*")):
-                        if ":" in os.path.basename(udev):
-                            continue
-                        try:
-                            prod = open(f"{udev}/product").read().strip() if os.path.exists(f"{udev}/product") else ""
-                            manuf = open(f"{udev}/manufacturer").read().strip() if os.path.exists(f"{udev}/manufacturer") else ""
-                            vid = open(f"{udev}/idVendor").read().strip() if os.path.exists(f"{udev}/idVendor") else "????"
-                            pid = open(f"{udev}/idProduct").read().strip() if os.path.exists(f"{udev}/idProduct") else "????"
-                            name = f"{manuf} {prod}".strip() or f"USB Device [{vid}:{pid}]"
-                            if "root hub" in name.lower():
-                                continue
-                            ifaces = glob.glob(f"{udev}/{os.path.basename(udev)}:*")
-                            drvs = sorted({os.path.basename(os.readlink(f"{ix}/driver")) for ix in ifaces if os.path.islink(f"{ix}/driver")})
-                            if not drvs:
-                                unknown_items.append((f"USB [{vid}:{pid}] {name}", tr("Устройство USB без привязанного драйвера")))
-                            else:
-                                ok_items.append((f"USB [{vid}:{pid}] {name}", f"Driver: {', '.join(drvs)}"))
-                        except Exception:
-                            pass
-
-                    def _render_ui():
-                        c = list_box.get_first_child()
-                        while c:
-                            nx = c.get_next_sibling()
-                            list_box.remove(c)
-                            c = nx
-
-                        sec_u = Gtk.Label(label=tr(f"⚠ Нераспознанные устройства и требующие внимания ({len(unknown_items)})"), xalign=0.0)
-                        sec_u.add_css_class("heading")
-                        list_box.append(sec_u)
-
-                        if not unknown_items:
-                            lbl_all_ok = Gtk.Label(label=tr("✔ Все устройства распознаны, неизвестных контроллеров не обнаружено."), xalign=0.0)
-                            lbl_all_ok.add_css_class("dim-label")
-                            list_box.append(lbl_all_ok)
-                        else:
-                            for title, reason in unknown_items:
-                                row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                                row.add_css_class("card")
-                                r_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=8, margin_bottom=8, margin_start=10, margin_end=10)
-                                l1 = Gtk.Label(label=title, xalign=0.0, wrap=True)
-                                l1.add_css_class("error")
-                                l2 = Gtk.Label(label=reason, xalign=0.0, wrap=True)
-                                l2.add_css_class("dim-label")
-                                r_in.append(l1)
-                                r_in.append(l2)
-                                row.append(r_in)
-                                list_box.append(row)
-
-                        sec_ok = Gtk.Label(label=tr(f"✔ Работающие устройства ({len(ok_items)})"), xalign=0.0)
-                        sec_ok.add_css_class("heading")
-                        sec_ok.set_margin_top(8)
-                        list_box.append(sec_ok)
-
-                        for title, drv_txt in ok_items:
-                            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-                            l1 = Gtk.Label(label=title, xalign=0.0, hexpand=True, ellipsize=3)
-                            l2 = Gtk.Label(label=drv_txt, xalign=1.0)
-                            l2.add_css_class("dim-label")
-                            row.append(l1)
-                            row.append(l2)
-                            list_box.append(row)
-                        return False
-
-                    GLib.idle_add(_render_ui)
-
-                threading.Thread(target=_scan_worker, daemon=True).start()
-
-            _populate()
-
-            btn_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
-            btn_fix = Gtk.Button(label=tr("⚡ Подобрать драйверы"), tooltip_text=tr("Запустить автоматический подбор и установку драйверов"))
-            def _on_fix(_b):
-                dlg.close()
-                self._services_updating = True
-                self._btn_vm_start.set_sensitive(False)
-                subprocess.Popen(["sudo", "-n", "rm", "-f", "/var/lib/reimsbuntu/first_boot_probed.done"])
-                subprocess.Popen(["sudo", "-n", "/usr/local/bin/reimsbuntu-driver-prober"])
-            btn_fix.connect("clicked", _on_fix)
-
-            btn_rf = Gtk.Button(label="↻")
-            btn_rf.connect("clicked", lambda _: _populate())
-
-            btn_cl = Gtk.Button(label=tr("Закрыть"))
-            btn_cl.add_css_class("suggested-action")
-            btn_cl.connect("clicked", lambda _: dlg.close())
-
-            btn_bar.append(btn_rf)
-            btn_bar.append(btn_fix)
-            btn_bar.append(btn_cl)
-            root_box.append(btn_bar)
-            dlg.set_child(root_box)
-            dlg.present()
-        except Exception as e:
-            self._toasts.add_toast(Adw.Toast(title=f"Device Manager error: {e}", timeout=4))
 
     def _on_vm_start_configured(self, _btn) -> None:
         if getattr(self, "_services_updating", False):

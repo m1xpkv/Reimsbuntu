@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+import os, sys, glob, fcntl, subprocess, threading
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Gtk, Adw, GLib
+
+def _get_lang() -> str:
+    try:
+        p = os.path.expanduser("~/.config/reimsbuntu/lang")
+        if os.path.exists(p):
+            v = open(p).read().strip().lower()
+            if v in ("ru", "en"):
+                return v
+    except Exception:
+        pass
+    return "ru" if os.environ.get("LANG", "").lower().startswith("ru") else "en"
+
+LANG = _get_lang()
+def T(ru: str, en: str) -> str:
+    return ru if LANG == "ru" else en
+
+class DeviceManagerWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(
+            application=app,
+            title=T("Диспетчер устройств", "Device Manager"),
+            default_width=680,
+            default_height=540
+        )
+        self.set_keep_above(True)
+
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=T("Обновить список оборудования", "Refresh hardware list"))
+        btn_refresh.connect("clicked", lambda _: self._scan())
+        header.pack_start(btn_refresh)
+
+        self.btn_fix = Gtk.Button(label=T("⚡ Подобрать драйверы", "⚡ Auto-Install Drivers"))
+        self.btn_fix.add_css_class("suggested-action")
+        self.btn_fix.connect("clicked", self._on_fix_drivers)
+        header.pack_end(self.btn_fix)
+
+        toolbar.add_top_bar(header)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+
+        load_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        sp = Gtk.Spinner(spinning=True)
+        sp.set_size_request(32, 32)
+        load_box.append(sp)
+        load_box.append(Gtk.Label(label=T("Сканирование шины PCI и USB...", "Scanning PCI and USB buses...")))
+        self.stack.add_named(load_box, "loading")
+
+        scr = Gtk.ScrolledWindow()
+        self.page = Adw.PreferencesPage()
+        scr.set_child(self.page)
+        self.stack.add_named(scr, "content")
+
+        toolbar.set_content(self.stack)
+        self.set_content(toolbar)
+
+        self._groups = []
+        self._scan()
+
+    def _on_fix_drivers(self, _btn):
+        self.btn_fix.set_sensitive(False)
+        subprocess.Popen(["sudo", "-n", "rm", "-f", "/var/lib/reimsbuntu/first_boot_probed.done"])
+        subprocess.Popen(["sudo", "-n", "/usr/local/bin/reimsbuntu-driver-prober"])
+        self.close()
+
+    def _scan(self):
+        self.stack.set_visible_child_name("loading")
+
+        def _worker():
+            lspci_map = {}
+            try:
+                out = subprocess.check_output(["lspci", "-nn"], stderr=subprocess.DEVNULL, text=True, timeout=2.5)
+                for line in out.splitlines():
+                    if " " in line:
+                        sl, desc = line.split(" ", 1)
+                        lspci_map[sl] = desc
+            except Exception:
+                pass
+
+            unknown_items = []
+            ok_items = []
+
+            for dev in sorted(glob.glob("/sys/bus/pci/devices/*")):
+                try:
+                    slot = os.path.basename(dev).removeprefix("0000:")
+                    cls = open(f"{dev}/class").read().strip()
+                    ven = open(f"{dev}/vendor").read().strip()[2:]
+                    did = open(f"{dev}/device").read().strip()[2:]
+                    drv_p = f"{dev}/driver"
+                    drv = os.path.basename(os.readlink(drv_p)) if os.path.islink(drv_p) else ""
+                    title = lspci_map.get(slot, f"PCI Device [{ven}:{did}] (class {cls})")
+                    if not drv or (ven == "10de" and cls.startswith("0x03") and drv == "nouveau"):
+                        reason = T("Нет драйвера ядра", "No kernel driver bound") if not drv else T("Активен открытый драйвер nouveau (рекомендуется NVIDIA)", "Open-source nouveau active (NVIDIA proprietary recommended)")
+                        unknown_items.append((f"[{slot}] {title}", reason))
+                    else:
+                        ok_items.append((f"[{slot}] {title}", T(f"Драйвер: {drv}", f"Driver: {drv}")))
+                except Exception:
+                    pass
+
+            for udev in sorted(glob.glob("/sys/bus/usb/devices/[0-9]-[0-9]*")):
+                if ":" in os.path.basename(udev):
+                    continue
+                try:
+                    prod = open(f"{udev}/product").read().strip() if os.path.exists(f"{udev}/product") else ""
+                    manuf = open(f"{udev}/manufacturer").read().strip() if os.path.exists(f"{udev}/manufacturer") else ""
+                    vid = open(f"{udev}/idVendor").read().strip() if os.path.exists(f"{udev}/idVendor") else "????"
+                    pid = open(f"{udev}/idProduct").read().strip() if os.path.exists(f"{udev}/idProduct") else "????"
+                    name = f"{manuf} {prod}".strip() or f"USB Device [{vid}:{pid}]"
+                    if "root hub" in name.lower():
+                        continue
+                    ifaces = glob.glob(f"{udev}/{os.path.basename(udev)}:*")
+                    drvs = sorted({os.path.basename(os.readlink(f"{ix}/driver")) for ix in ifaces if os.path.islink(f"{ix}/driver")})
+                    if not drvs:
+                        unknown_items.append((f"USB [{vid}:{pid}] {name}", T("Устройство USB без привязанного драйвера", "USB device without bound driver")))
+                    else:
+                        ok_items.append((f"USB [{vid}:{pid}] {name}", T(f"Драйвер: {', '.join(drvs)}", f"Driver: {', '.join(drvs)}")))
+                except Exception:
+                    pass
+
+            def _apply():
+                for g in self._groups:
+                    self.page.remove(g)
+                self._groups.clear()
+
+                grp_warn = Adw.PreferencesGroup(
+                    title=T(f"Требуют внимания ({len(unknown_items)})", f"Needs Attention ({len(unknown_items)})"),
+                    description=T("Контроллеры без драйвера или с базовым модулем", "Controllers missing a driver or using fallback module")
+                )
+                if not unknown_items:
+                    row = Adw.ActionRow(
+                        title=T("Все устройства распознаны", "All devices recognized"),
+                        subtitle=T("Неизвестных контроллеров не обнаружено", "No unknown hardware controllers found")
+                    )
+                    row.add_prefix(Gtk.Image.new_from_icon_name("emblem-ok-symbolic"))
+                    grp_warn.add(row)
+                else:
+                    for title, reason in unknown_items:
+                        row = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(reason))
+                        row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+                        grp_warn.add(row)
+
+                self.page.add(grp_warn)
+                self._groups.append(grp_warn)
+
+                grp_ok = Adw.PreferencesGroup(
+                    title=T(f"Работающие устройства ({len(ok_items)})", f"Working Devices ({len(ok_items)})")
+                )
+                for title, drv_txt in ok_items:
+                    row = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(drv_txt))
+                    row.add_prefix(Gtk.Image.new_from_icon_name("computer-symbolic"))
+                    grp_ok.add(row)
+
+                self.page.add(grp_ok)
+                self._groups.append(grp_ok)
+                self.stack.set_visible_child_name("content")
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+class DeviceManagerApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.reimsbuntu.devmgr")
+    def do_activate(self):
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        win = DeviceManagerWindow(self)
+        win.present()
+
+if __name__ == "__main__":
+    _lock_fp = open("/tmp/reimsbuntu-devmgr.lock", "w")
+    try:
+        fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        subprocess.call(["wmctrl", "-r", "Device Manager", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        subprocess.call(["wmctrl", "-r", "Диспетчер устройств", "-b", "add,above"], stderr=subprocess.DEVNULL)
+        subprocess.call(["wmctrl", "-a", "Device Manager"], stderr=subprocess.DEVNULL)
+        subprocess.call(["wmctrl", "-a", "Диспетчер устройств"], stderr=subprocess.DEVNULL)
+        sys.exit(0)
+    DeviceManagerApp().run(None)
