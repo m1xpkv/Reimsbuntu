@@ -149,6 +149,8 @@ class UpdateCenterWindow(Adw.ApplicationWindow):
                 sha = open(sha_p).read().strip()[:7]
         except Exception:
             pass
+        if not ver.startswith("v"):
+            ver = f"v{ver}"
         return f"{ver} ({sha})" if sha else ver
 
     def _log(self, text):
