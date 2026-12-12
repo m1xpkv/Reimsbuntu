@@ -1138,7 +1138,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
 
 
-            df_run = subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+            df_run = subprocess.call(["pgrep", "-f", "[d]eskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
             if hasattr(self, "_btn_df_left"):
                 if df_run:
                     self._btn_df_left.add_css_class("suggested-action")
@@ -1929,7 +1929,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.append(self._build_audio_panel())
 
         self._btn_df_left = Gtk.Button(label="⇄ Deskflow", tooltip_text=tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"))
-        if subprocess.call(["pgrep", "-x", "deskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        if subprocess.call(["pgrep", "-f", "[d]eskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             self._btn_df_left.add_css_class("suggested-action")
         self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-deskflow-mgr"]))
         left.append(self._btn_df_left)
