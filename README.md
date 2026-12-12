@@ -130,7 +130,7 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 ## Repository Structure
 
 * `src/reimsbuntu_gui/` — Source code for the Reimsbuntu Shell (GTK4 / Libadwaita).
-* `src/bin/` — System utilities (`reimsbuntu-session`, `reimsbuntu-update-ui`, `reimsbuntu-netcenter`, `reimsbuntu-tray`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `reimsbuntu-driver-prober`, `clean-system`).
+* `src/bin/` — System utilities (`reimsbuntu-session`, `reimsbuntu-update-ui`, `reimsbuntu-netcenter`, `reimsbuntu-devmgr`, `reimsbuntu-driver-prober`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `clean-system`).
 * `installer/` — Graphical OS installer (`Reimsbuntu-Installer.py`).
 * `builder/` — Scripts for building the rootfs and packing the hybrid ISO (`01-build-rootfs.sh`, `02-inject-reimshub.sh`, `03-pack-iso.sh`).
 
