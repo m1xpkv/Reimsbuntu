@@ -66,11 +66,11 @@ def set_turbo_boost(enabled: bool) -> bool:
     ok = False
     if os.path.exists(p_intel):
         val = "0\n" if enabled else "1\n"
-        rc = subprocess.call(["sudo", "-n", "/usr/bin/tee", p_intel], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        rc = subprocess.run(["sudo", "-n", "/usr/bin/tee", p_intel], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         ok = (rc == 0)
     elif os.path.exists(p_amd):
         val = "1\n" if enabled else "0\n"
-        rc = subprocess.call(["sudo", "-n", "/usr/bin/tee", p_amd], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        rc = subprocess.run(["sudo", "-n", "/usr/bin/tee", p_amd], input=val.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         ok = (rc == 0)
     if os.path.exists("/usr/lib/systemd/system/throttled.service") or os.path.exists("/etc/systemd/system/throttled.service"):
         act = "start" if enabled else "stop"
