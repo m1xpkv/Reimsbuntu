@@ -1432,7 +1432,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         _ota_css = Gtk.CssProvider()
         _ota_css.load_from_data(b"button.ota-alert { background: #f59e0b; background-image: none; color: #111827; font-weight: 800; border-radius: 8px; } button.ota-alert:hover { background: #fbbf24; }")
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _ota_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
-        self._btn_ota = Gtk.Button(label="↻", tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
+        self._btn_ota = Gtk.Button(label=("↻ Обновить" if get_lang() == "ru" else "↻ Update"), tooltip_text=tr("Проверить обновления системы (OTA GitHub)"))
         self._btn_ota.add_css_class("flat")
         self._btn_ota.get_style_context().add_provider(_ota_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200)
         def _on_ota_click(_b):
