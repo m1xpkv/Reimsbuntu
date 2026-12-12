@@ -2968,7 +2968,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         if "chrom" in t or "browser" in t: return "🌐", "Browser"
         if "terminal" in t or "bash" in t or "cmd" in t: return "💻", "Terminal"
         if "nautilus" in t or "explorer" in t or "files" in t: return "📁", "Files"
-        if "qemu" in t or "reims" in t or "macos" in t: return "🍏", "macOS VM"
+        if "qemu" in t or "macos" in t: return "🍏", "macOS VM"
         if "deskflow" in t: return "🖱", "Deskflow"
         if "time" in t or "дата" in t: return "🕒", "Date & Time"
         if "update" in t or "обновл" in t: return "🔄", "Update"
