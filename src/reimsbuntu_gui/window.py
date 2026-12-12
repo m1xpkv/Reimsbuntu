@@ -773,11 +773,19 @@ class OverviewWindow(Adw.ApplicationWindow):
         chk_box.append(self._chk_audio)
         side.append(chk_box)
 
+        self._chk_capture = Gtk.CheckButton(label="Capture input" if en else "Захват ввода", active=False, tooltip_text=tr("Захватывать курсор мыши и системные клавиши внутри окна ВМ"))
+        self._chk_capture.connect("toggled", self._on_vm_param_changed)
+        side.append(self._chk_capture)
+
         side.append(Gtk.Separator())
 
         self._btn_tahoe_stop = Gtk.Button(label="■ Stop VM" if en else "■ Остановить")
         self._btn_tahoe_stop.connect("clicked", self._on_tahoe_stop)
         side.append(self._btn_tahoe_stop)
+
+        self._btn_reims_upd = Gtk.Button(label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl")
+        self._btn_reims_upd.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"]))
+        side.append(self._btn_reims_upd)
 
         self._is_vm_paused = False
         self._was_vm_running = False
@@ -2249,6 +2257,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             m_au = re.search(r"\[audio\]\s*enabled\s*=\s*(true|false)", raw)
             if m_au:
                 self._chk_audio.set_active(m_au.group(1) == "true")
+            if hasattr(self, "_chk_capture"):
+                self._chk_capture.set_active("capture_input = true" in raw)
         except Exception:
             pass
         finally:
@@ -2268,6 +2278,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         gpu_arg = self._gpu_icds[self._dd_gpu.get_selected()][1]
         fs_b = "true" if self._chk_fullscreen.get_active() else "false"
         au_b = "true" if self._chk_audio.get_active() else "false"
+        cap_b = "true" if (hasattr(self, "_chk_capture") and self._chk_capture.get_active()) else "false"
         cmd = [
             self._reims_bin(), "set", vm,
             "--memory", mem_s,
@@ -2276,6 +2287,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             "--resolution", res_s,
             "--borderless", fs_b,
             "--audio", au_b,
+            "--capture-input", cap_b,
         ]
         subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:

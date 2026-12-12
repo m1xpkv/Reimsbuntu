@@ -324,3 +324,7 @@ Section "ServerFlags"
     Option "AllowDeactivateGrabs" "true"
 EndSection
 XORG_UNGRAB
+
+# Вшиваем графическую утилиту обновления reims-ctl и vGPU
+cp -f "$SRC_DIR/bin/reimsbuntu-reims-updater" "$ROOTFS/usr/local/bin/reimsbuntu-reims-updater"
+chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-reims-updater"

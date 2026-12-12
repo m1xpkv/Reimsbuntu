@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+import os, shutil, subprocess, threading, locale
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk
+
+def is_ru():
+    return "ru" in (os.environ.get("LANG", "") or locale.getdefaultlocale()[0] or "").lower()
+
+def find_reims_ctl():
+    for c in [shutil.which("reims-ctl"), os.path.expanduser("~/.cargo/bin/reims-ctl"), os.path.expanduser("~/.local/bin/reims-ctl"), "/usr/local/bin/reims-ctl", "/usr/bin/reims-ctl"]:
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.en = not is_ru()
+        self.set_title("Reims-ctl & vGPU Updater" if self.en else "Обновление reims-ctl и vGPU")
+        self.set_default_size(640, 480)
+        self._busy = False
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.set_content(box)
+
+        hdr = Adw.HeaderBar()
+        box.append(hdr)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        box.append(content)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.add_css_class("card")
+        c_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        c_in.set_margin_top(14); c_in.set_margin_bottom(14); c_in.set_margin_start(16); c_in.set_margin_end(16)
+        card.append(c_in)
+
+        title_lbl = Gtk.Label(label="reims-ctl / reims-vgpu / QEMU Hypervisor", xalign=0.0)
+        title_lbl.add_css_class("title-3")
+        c_in.append(title_lbl)
+
+        self._ver_lbl = Gtk.Label(label="Checking version..." if self.en else "Проверка версии...", xalign=0.0, wrap=True)
+        self._ver_lbl.add_css_class("dim-label")
+        c_in.append(self._ver_lbl)
+
+        content.append(card)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._btn_update = Gtk.Button(label="⬆ Update reims-ctl & QEMU" if self.en else "⬆ Обновить reims-ctl и QEMU")
+        self._btn_update.add_css_class("suggested-action")
+        self._btn_update.add_css_class("pill")
+        self._btn_update.connect("clicked", self._on_update_clicked)
+        btn_row.append(self._btn_update)
+
+        self._btn_doctor = Gtk.Button(label="🩺 Run Doctor Check" if self.en else "🩺 Диагностика (Doctor)")
+        self._btn_doctor.add_css_class("pill")
+        self._btn_doctor.connect("clicked", self._on_doctor_clicked)
+        btn_row.append(self._btn_doctor)
+
+        self._spinner = Gtk.Spinner()
+        btn_row.append(self._spinner)
+        content.append(btn_row)
+
+        log_lbl = Gtk.Label(label="Live Output:" if self.en else "Журнал выполнения:", xalign=0.0)
+        log_lbl.add_css_class("heading")
+        content.append(log_lbl)
+
+        sw = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        sw.add_css_class("card")
+        self._buf = Gtk.TextBuffer()
+        tv = Gtk.TextView(buffer=self._buf, editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.set_top_margin(10); tv.set_bottom_margin(10); tv.set_left_margin(12); tv.set_right_margin(12)
+        sw.set_child(tv)
+        self._tv = tv
+        content.append(sw)
+
+        self._refresh_info()
+
+    def _append_log(self, text: str):
+        end = self._buf.get_end_iter()
+        self._buf.insert(end, text)
+        mark = self._buf.create_mark(None, self._buf.get_end_iter(), False)
+        self._tv.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+
+    def _refresh_info(self):
+        rc = find_reims_ctl()
+        if not rc:
+            self._ver_lbl.set_text("reims-ctl binary not found" if self.en else "Бинарный файл reims-ctl не найден")
+            self._btn_update.set_sensitive(False)
+            return
+        try:
+            ver = subprocess.check_output([rc, "--version"], stderr=subprocess.STDOUT, timeout=3).decode().strip()
+        except Exception as e:
+            ver = str(e)
+        self._ver_lbl.set_text(f"Installed: {ver} ({rc})" if self.en else f"Установлено: {ver} ({rc})")
+
+    def _run_cmd_async(self, args):
+        if self._busy:
+            return
+        self._busy = True
+        self._btn_update.set_sensitive(False)
+        self._btn_doctor.set_sensitive(False)
+        self._spinner.start()
+        self._buf.set_text("")
+
+        def worker():
+            try:
+                p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                for line in iter(p.stdout.readline, ""):
+                    GLib.idle_add(self._append_log, line)
+                p.wait()
+                GLib.idle_add(self._append_log, f"\n--- Done (exit code {p.returncode}) ---\n")
+            except Exception as ex:
+                GLib.idle_add(self._append_log, f"\nError: {ex}\n")
+            finally:
+                GLib.idle_add(self._on_cmd_done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_cmd_done(self):
+        self._busy = False
+        self._spinner.stop()
+        self._btn_update.set_sensitive(True)
+        self._btn_doctor.set_sensitive(True)
+        self._refresh_info()
+
+    def _on_update_clicked(self, _btn):
+        rc = find_reims_ctl()
+        if rc:
+            self._run_cmd_async([rc, "update"])
+
+    def _on_doctor_clicked(self, _btn):
+        rc = find_reims_ctl()
+        if rc:
+            self._run_cmd_async([rc, "doctor"])
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reimsbuntu.ReimsCtlUpdater")
+    def do_activate(self):
+        win = ReimsCtlUpdaterWin(self)
+        win.present()
+
+if __name__ == "__main__":
+    App().run([])
