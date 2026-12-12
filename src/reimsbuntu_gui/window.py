@@ -1986,7 +1986,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._toasts.add_toast(Adw.Toast(title=tr("Кэш очищен, оперативная память освобождена"), timeout=3))
             return False
 
-        subprocess.Popen(["sudo", "/usr/local/bin/clean-system"])
+        subprocess.Popen(["bash", "-c", "sudo -n /usr/local/bin/reimsbuntu-drop-caches 2>/dev/null; [ -x /usr/local/bin/clean-system ] && sudo -n /usr/local/bin/clean-system 2>/dev/null"])
         GLib.timeout_add(1200, _done)
 
     def _has_browser_installed(self) -> str:
