@@ -295,16 +295,18 @@ cat << 'UDEV_USB' > "$ROOTFS/etc/udev/rules.d/70-reims-ctl-usb.rules"
 SUBSYSTEM=="usb", MODE="0666"
 UDEV_USB
 
-# Устанавливаем ядро Linux 7.3 OEM (требуется для 3D-ускорения reims-vgpu) внутрь rootfs
-if ! ls "$ROOTFS/boot/vmlinuz-7.3."* >/dev/null 2>&1; then
-    echo "=== Installing Linux 7.3 OEM Kernel into rootfs ==="
-    mount --bind /dev "$ROOTFS/dev" || true
-    mount --bind /proc "$ROOTFS/proc" || true
-    mount --bind /sys "$ROOTFS/sys" || true
-    cp -f /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
-    chroot "$ROOTFS" apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem
-    chroot "$ROOTFS" apt-get clean
-    rm -rf "$ROOTFS/var/lib/apt/lists/"*
-    umount -lf "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys" 2>/dev/null || true
+# Устанавливаем ядро Linux 7.3 OEM (требуется для 3D-ускорения reims-vgpu) и удаляем старое ядро 7.0* из rootfs
+echo "=== Replacing Kernel 7.0 with Linux 7.3 OEM inside rootfs ==="
+mount --bind /dev "$ROOTFS/dev" || true
+mount --bind /proc "$ROOTFS/proc" || true
+mount --bind /sys "$ROOTFS/sys" || true
+cp -f /etc/resolv.conf "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
+chroot "$ROOTFS" apt-get update -qq
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends linux-image-7.3.0-1007-oem linux-headers-7.3.0-1007-oem
+if ls "$ROOTFS/boot/vmlinuz-7.3."* >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get purge -y 'linux-image-7.0*' 'linux-headers-7.0*' 'linux-modules-7.0*' 'linux-modules-extra-7.0*' || true
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get autoremove -y --purge || true
 fi
+chroot "$ROOTFS" apt-get clean
+rm -rf "$ROOTFS/var/lib/apt/lists/"*
+umount -lf "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys" 2>/dev/null || true
