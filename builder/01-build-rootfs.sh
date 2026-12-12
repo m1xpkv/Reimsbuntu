@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-WORK_DIR="/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work"
+WORK_DIR="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work"
 ROOTFS="$WORK_DIR/rootfs"
 cleanup_mounts() {
     for m in dev/pts run proc sys dev; do

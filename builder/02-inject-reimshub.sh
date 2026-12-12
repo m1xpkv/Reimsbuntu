@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-ROOTFS="/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs"
+ROOTFS="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work/rootfs"
 
 cleanup_mounts() {
     for fs in run sys proc dev/pts dev; do
@@ -47,13 +47,13 @@ apt-get clean
 echo "=== [2/5] Copying Reimsbuntu GUI, Installer, HUD, TDP & Reims binaries into rootfs ==="
 sudo rm -rf "$ROOTFS/usr/lib/reimsbuntu"
 sudo mkdir -p "$ROOTFS/usr/lib/reimsbuntu" "$ROOTFS/usr/bin" "$ROOTFS/usr/local/bin" "$ROOTFS/usr/share/xsessions" "$ROOTFS/etc/sddm.conf.d" "$ROOTFS/etc/polkit-1/rules.d" "$ROOTFS/etc/modules-load.d"
-sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Source/reimsbuntu_gui "$ROOTFS/usr/lib/reimsbuntu/"
+sudo cp -a /home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-Source/reimsbuntu_gui "$ROOTFS/usr/lib/reimsbuntu/"
 sudo cp -a /usr/bin/reimsbuntu-gui "$ROOTFS/usr/bin/"
-sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Source/bin/* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
+sudo cp -a /home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-Source/bin/* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
 sudo chmod +x "$ROOTFS/usr/local/bin/"* 2>/dev/null || true
 sudo ln -sf /usr/bin/nautilus "$ROOTFS/usr/local/bin/pcmanfm-qt"
 sudo ln -sf /usr/bin/nautilus "$ROOTFS/usr/local/bin/pcmanfm"
-sudo cp -a /home/maxpkv/Desktop/Reimsbuntu-Installer.py "$ROOTFS/usr/local/bin/reimsbuntu-installer"
+sudo cp -a /home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-Installer.py "$ROOTFS/usr/local/bin/reimsbuntu-installer"
 sudo chmod +x "$ROOTFS/usr/local/bin/reimsbuntu-installer"
 
 if [ -d /opt/throttled ] && [ -f /etc/systemd/system/throttled.service ]; then
@@ -87,7 +87,7 @@ POLKIT_EOF
 
 sudo python3 - << 'PYOB'
 import pathlib
-rc = pathlib.Path("/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/xdg/openbox/rc.xml")
+rc = pathlib.Path("/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work/rootfs/etc/xdg/openbox/rc.xml")
 if rc.exists():
     s = rc.read_text(encoding="utf-8")
     tag = "</applications>"
@@ -95,13 +95,13 @@ if rc.exists():
     if "ReimsbuntuMaximize" not in s and tag in s:
         s = s.replace(tag, rule)
         rc.write_text(s, encoding="utf-8")
-        sk = pathlib.Path("/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work/rootfs/etc/skel/.config/openbox")
+        sk = pathlib.Path("/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work/rootfs/etc/skel/.config/openbox")
         sk.mkdir(parents=True, exist_ok=True)
         (sk / "rc.xml").write_text(s, encoding="utf-8")
 PYOB
 
 echo "=== [3/5] Creating direct X11 session (Wizard on Live ISO, Shell after install) ==="
-sudo cp -f /home/maxpkv/Desktop/Reimsbuntu-Source/bin/reimsbuntu-session "$ROOTFS/usr/local/bin/reimsbuntu-session"
+sudo cp -f /home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-Source/bin/reimsbuntu-session "$ROOTFS/usr/local/bin/reimsbuntu-session"
 
 # Включаем системные службы NetworkManager и Bluetooth (без лишних GUI-апплетов)
 sudo chroot "$ROOTFS" systemctl enable NetworkManager bluetooth 2>/dev/null || true
@@ -242,7 +242,7 @@ PKRULE
 
 
 # Фиксируем текущую версию и коммит для OTA-обновлений с GitHub
-CUR_SHA=$(git -C /home/maxpkv/Desktop/Reimsbuntu-GitHub rev-parse HEAD 2>/dev/null || echo "")
+CUR_SHA=$(git -C /home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-GitHub rev-parse HEAD 2>/dev/null || echo "")
 cat << RELEOF > "$ROOTFS/etc/reimsbuntu-release"
 VERSION="1.0.0-beta"
 COMMIT="$CUR_SHA"

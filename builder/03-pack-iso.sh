@@ -1,10 +1,10 @@
 #!/bin/bash
 set -e
 
-WORK_DIR="/home/maxpkv/Desktop/Reimsbuntu-OS-Builder/work"
+WORK_DIR="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work"
 ROOTFS="$WORK_DIR/rootfs"
 ISO_DIR="$WORK_DIR/iso"
-OUT_ISO="/home/maxpkv/Desktop/Reimsbuntu-1.1-beta-x86_64.iso"
+OUT_ISO="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-1.1-beta-x86_64.iso"
 
 echo "=== [1/4] Preparing ISO staging directory & extracting Kernel/Initrd ==="
 sudo rm -rf "$ISO_DIR"
