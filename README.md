@@ -75,7 +75,7 @@ Reimsbuntu 1.2 Stable includes a built-in **Over-The-Air (OTA) Update Center** (
 
 Comparison of running a **macOS QEMU/KVM Virtual Machine (`reims-ctl`)** on identical hardware (**Intel Core i5-12500H, 16 GB RAM, NVMe SSD**) across **Windows (`reims-go`)**, **Standard Ubuntu Desktop (GNOME)**, and **Reimsbuntu 1.2 Stable**:
 
-| Metric | Windows 11 (`reims-go`) | Ubuntu Desktop (GNOME) | 🏆 **Reimsbuntu 1.2 Stable** | ⚡ **Reimsbuntu Gain (%)** |
+| Metric | Windows 11 (`reims-go`) | Ubuntu Desktop (GNOME) | 🏆 **Reimsbuntu** | ⚡ **Reimsbuntu Gain (%)** |
 | :--- | :---: | :---: | :---: | :--- |
 | **Idle Host OS RAM Footprint** | ~4,800 MB | ~2,200 MB | **`~500 MB`** | **`-77% RAM`** vs Ubuntu / **`-89% RAM`** vs Windows |
 | **Free RAM Available for macOS VM** | ~11.2 GB | ~13.8 GB | **`~15.5 GB`** | **`+12% VM RAM`** vs Ubuntu / **`+38%`** vs Windows |
