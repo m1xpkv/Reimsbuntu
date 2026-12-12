@@ -1807,7 +1807,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.append(self._btn_df_left)
 
         btn_restart_shell = Gtk.Button(
-            label="⟳",
+            label=tr("⟳ Перезапустить оболочку"),
             tooltip_text=tr("Перезапустить панель Reimsbuntu Shell и системный трей")
         )
         btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui; pkill -f reimsbuntu-tray; sleep 0.4; nohup /usr/local/bin/reimsbuntu-tray >/dev/null 2>&1 &"]))
