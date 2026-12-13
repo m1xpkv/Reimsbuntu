@@ -4242,7 +4242,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             w = max(240, self._tray_win.get_width() or self._br_tray.get_allocated_width() or 320)
             h = max(36, self._tray_win.get_height() or self._br_tray.get_allocated_height() or 42)
             tx = max(0, sw - w)
-            ty = max(0, sh - h - 8)
+            ty = max(0, sh - h)
             subprocess.Popen(
                 ["wmctrl", "-r", "ReimsbuntuTray", "-e", f"0,{tx},{ty},-1,-1"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -4277,7 +4277,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             background-color: rgba(14, 17, 23, 0.95);
             border: 1px solid rgba(255, 255, 255, 0.18);
             border-right: none;
-            border-radius: 14px 0px 0px 14px;
+            border-bottom: none;
+            border-radius: 14px 0px 0px 0px;
             padding: 2px 0px 2px 6px;
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
         }
