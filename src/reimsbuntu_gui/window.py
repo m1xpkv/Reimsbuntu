@@ -196,9 +196,27 @@ class OverviewWindow(Adw.ApplicationWindow):
         hdr.pack_start(brand_box)
 
         self._lbl_sys_clock = Gtk.Label(label="")
-        self._lbl_sys_clock.add_css_class("numeric")
-        self._lbl_sys_clock.set_margin_start(14)
-        hdr.pack_start(self._lbl_sys_clock)
+        self._active_win_id = None
+        app_btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._active_app_icon = Gtk.Image.new_from_icon_name("computer-symbolic")
+        self._active_app_icon.set_pixel_size(15)
+        self._active_app_lbl = Gtk.Label(label="Reimsbuntu")
+        self._active_app_lbl.add_css_class("heading")
+        app_arrow = Gtk.Image.new_from_icon_name("pan-down-symbolic")
+        app_arrow.set_pixel_size(12)
+        app_btn_box.append(self._active_app_icon)
+        app_btn_box.append(self._active_app_lbl)
+        app_btn_box.append(app_arrow)
+
+        self._btn_active_app = Gtk.MenuButton(
+            child=app_btn_box,
+            tooltip_text="Active application window menu (Always on Top / Fullscreen / Minimize / Close)" if get_lang() == "en" else "Меню активного окна (Поверх всех / Весь экран / Свернуть / Закрыть)"
+        )
+        self._btn_active_app.add_css_class("flat")
+        self._btn_active_app.set_margin_start(12)
+        self._btn_active_app.set_popover(self._build_active_app_popover())
+        hdr.pack_start(self._btn_active_app)
+        GLib.timeout_add(800, self._refresh_active_app_bar)
 
         self._tray_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self._tray_box.set_margin_start(14)
@@ -3848,10 +3866,33 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._br_tray.set_valign(Gtk.Align.END)
         self._br_tray.set_margin_end(14)
         self._br_tray.set_margin_bottom(10)
-        self._br_tray.add_css_class("osd")
+        self._br_tray.add_css_class("reims-tray-pill")
+
+        tray_css = Gtk.CssProvider()
+        tray_css.load_from_data(b"""
+        .reims-tray-pill {
+            background-color: rgba(14, 17, 23, 0.94);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 14px;
+            padding: 2px 6px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+        }
+        .reims-tray-sep {
+            background-color: rgba(255, 255, 255, 0.22);
+            min-width: 1px;
+            margin: 5px 4px;
+        }
+        """)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), tray_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
 
         self._br_win_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self._br_tray.append(self._br_win_box)
+
+        sep_t = Gtk.Box()
+        sep_t.add_css_class("reims-tray-sep")
+        self._br_tray.append(sep_t)
 
         self._br_stat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self._br_tray.append(self._br_stat_box)
@@ -3866,6 +3907,89 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._refresh_br_tray()
         GLib.timeout_add(1500, self._refresh_br_tray)
 
+    def _br_app_symbolic(self, text: str) -> tuple[str, str]:
+        t = text.lower()
+        if "chrom" in t or "browser" in t: return "web-browser-symbolic", "Browser"
+        if "terminal" in t or "bash" in t or "cmd" in t: return "utilities-terminal-symbolic", "Terminal"
+        if "nautilus" in t or "explorer" in t or "files" in t: return "system-file-manager-symbolic", "Files"
+        if "qemu" in t or "macos" in t: return "computer-apple-ipad-symbolic", "macOS VM"
+        if "deskflow" in t: return "input-mouse-symbolic", "Deskflow"
+        if "time" in t or "дата" in t: return "preferences-system-time-symbolic", "Date & Time"
+        if "update" in t or "обновл" in t: return "software-update-available-symbolic", "Update"
+        if "netcenter" in t or "подключ" in t: return "network-wireless-symbolic", "Connections"
+        return "application-x-executable-symbolic", text.strip()[:16] or "Window"
+
+    def _build_active_app_popover(self) -> Gtk.Popover:
+        en = get_lang() == "en"
+        pop = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.set_margin_top(8)
+        box.set_margin_bottom(8)
+        box.set_margin_start(8)
+        box.set_margin_end(8)
+
+        actions = [
+            ("view-pin-symbolic", "Always on Top" if en else "Поверх всех окон", "top"),
+            ("view-fullscreen-symbolic", "Toggle Fullscreen" if en else "На весь экран", "full"),
+            ("window-minimize-symbolic", "Minimize Window" if en else "Свернуть окно", "min"),
+            ("window-close-symbolic", "Close Window" if en else "Закрыть окно", "close"),
+        ]
+        for icon_name, label_txt, act in actions:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            img = Gtk.Image.new_from_icon_name(icon_name)
+            img.set_pixel_size(15)
+            lbl = Gtk.Label(label=label_txt, xalign=0.0, hexpand=True)
+            row.append(img)
+            row.append(lbl)
+            b = Gtk.Button(child=row)
+            b.add_css_class("flat")
+            if act == "close":
+                b.add_css_class("destructive-action")
+            b.connect("clicked", lambda _btn, a=act, p_ref=pop: self._run_active_win_action(a, p_ref))
+            box.append(b)
+        pop.set_child(box)
+        return pop
+
+    def _run_active_win_action(self, act: str, pop: Gtk.Popover) -> None:
+        pop.popdown()
+        wid = getattr(self, "_active_win_id", None)
+        if not wid:
+            return
+        if act == "top":
+            subprocess.Popen(["wmctrl", "-i", "-r", wid, "-b", "toggle,above"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif act == "full":
+            subprocess.Popen(["wmctrl", "-i", "-r", wid, "-b", "toggle,fullscreen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif act == "min":
+            subprocess.Popen(["xdotool", "windowminimize", wid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif act == "close":
+            subprocess.Popen(["wmctrl", "-i", "-c", wid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _refresh_active_app_bar(self) -> bool:
+        try:
+            out = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], stderr=subprocess.DEVNULL, timeout=0.3).decode("utf-8", "ignore")
+            m = re.search(r"0x[0-9a-fA-F]+", out)
+            wid = m.group(0) if m else ""
+            if wid and wid != "0x0":
+                wlist = subprocess.check_output(["wmctrl", "-lx"], stderr=subprocess.DEVNULL, timeout=0.3).decode("utf-8", "ignore")
+                target_hex = int(wid, 16)
+                for line in wlist.splitlines():
+                    parts = line.split(None, 4)
+                    if len(parts) >= 5 and int(parts[0], 16) == target_hex:
+                        wclass, title = parts[2].lower(), parts[4].strip()
+                        if any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud")) or title in ("Reimsbuntu", "ReimsbuntuTray"):
+                            self._active_win_id = None
+                            self._active_app_icon.set_from_icon_name("computer-symbolic")
+                            self._active_app_lbl.set_text("Reimsbuntu")
+                        else:
+                            self._active_win_id = parts[0]
+                            ico_name, name = self._br_app_symbolic(f"{wclass} {title}")
+                            self._active_app_icon.set_from_icon_name(ico_name)
+                            self._active_app_lbl.set_text(name)
+                        break
+        except Exception:
+            pass
+        return True
+
     def _br_get_lang(self) -> str:
         try:
             out = subprocess.check_output(["xset", "-q"], stderr=subprocess.DEVNULL, timeout=0.3).decode()
@@ -3878,16 +4002,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         return "EN"
 
     def _br_app_icon(self, text: str):
-        t = text.lower()
-        if "chrom" in t or "browser" in t: return "🌐", "Browser"
-        if "terminal" in t or "bash" in t or "cmd" in t: return "💻", "Terminal"
-        if "nautilus" in t or "explorer" in t or "files" in t: return "📁", "Files"
-        if "qemu" in t or "macos" in t: return "🍏", "macOS VM"
-        if "deskflow" in t: return "🖱", "Deskflow"
-        if "time" in t or "дата" in t: return "🕒", "Date & Time"
-        if "update" in t or "обновл" in t: return "🔄", "Update"
-        if "netcenter" in t or "подключ" in t: return "📡", "Connections"
-        return "🪟", text.strip()[:16] or "Window"
+        return self._br_app_symbolic(text)
 
     def _refresh_br_tray(self) -> bool:
         try:
@@ -3905,7 +4020,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                     parts = line.split(None, 4)
                     if len(parts) >= 5:
                         wid, wclass, title = parts[0], parts[2].lower(), parts[4]
-                        if any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud")) or title.strip() in ("Reimsbuntu", "ReimsbuntuTray"):
+                        if not title.strip() or any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud", "xdg-desktop-portal", "polkit", "ibus", "xfce4-notifyd")) or title.strip() in ("Reimsbuntu", "ReimsbuntuTray", "Desktop"):
                             continue
                         ico, name = self._br_app_icon(f"{wclass} {title}")
                         groups.setdefault((ico, name), []).append(wid)
@@ -3921,18 +4036,18 @@ class OverviewWindow(Adw.ApplicationWindow):
                     self._br_win_box.remove(ch)
                     ch = nxt
                 if df_active:
-                    b_df = Gtk.Button(label="🖱", tooltip_text=tr("Deskflow активен (нажать чтобы открыть окно)"))
+                    img_df = Gtk.Image.new_from_icon_name("input-mouse-symbolic")
+                    img_df.set_pixel_size(15)
+                    b_df = Gtk.Button(child=img_df, tooltip_text=tr("Deskflow активен (нажать чтобы открыть окно)"))
                     b_df.add_css_class("flat")
                     b_df.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "setsid deskflow >/dev/null 2>&1 & sleep 0.2 && wmctrl -a Deskflow 2>/dev/null || true"]))
                     self._br_win_box.append(b_df)
-                if False:
-                    nxt = ch.get_next_sibling()
-                    self._br_win_box.remove(ch)
-                    ch = nxt
                 if not hasattr(self, "_br_win_cycle"):
                     self._br_win_cycle = {}
                 for (ico, name), wids in list(groups.items())[:6]:
-                    b = Gtk.Button(label=ico, tooltip_text=f"{name} ({len(wids)})" if len(wids) > 1 else name)
+                    img_w = Gtk.Image.new_from_icon_name(ico)
+                    img_w.set_pixel_size(15)
+                    b = Gtk.Button(child=img_w, tooltip_text=f"{name} ({len(wids)})" if len(wids) > 1 else name)
                     b.add_css_class("flat")
                     def _on_tray_win_click(_x, wl=list(wids), key=name):
                         idx = self._br_win_cycle.get(key, 0) % len(wl)
@@ -3942,33 +4057,43 @@ class OverviewWindow(Adw.ApplicationWindow):
                     b.connect("clicked", _on_tray_win_click)
                     self._br_win_box.append(b)
 
-            # Индикаторы статуса: HUD, Сеть (компактный значок), Часы
+            # Индикаторы статуса: HUD, Сеть (векторная иконка), Батарея (векторная иконка + %), Часы
             pills = []
-            hud_on = subprocess.call(["pgrep", "-f", "cpu-hud"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
-            pills.append(("HUD", ("Угловой HUD телеметрии" if ru else "Corner HUD overlay"), "if pgrep -f cpu-hud >/dev/null; then pkill -f cpu-hud; else nohup /usr/local/bin/cpu-hud >/dev/null 2>&1 & fi", "suggested-action" if hud_on else ""))
 
-            net_ok, net_lbl, net_tip = False, "⚠", ("Нет подключения к сети" if ru else "No network connection")
+            net_ico, net_tip = "network-offline-symbolic", ("Нет подключения к сети" if ru else "No network connection")
             try:
                 rt = subprocess.check_output(["ip", "-4", "route", "show", "default"], stderr=subprocess.DEVNULL, timeout=0.5).decode()
                 m = re.search(r"\bdev\s+(\S+)", rt)
                 if m:
                     iface = m.group(1)
-                    net_ok = True
                     if os.path.exists(f"/sys/class/net/{iface}/wireless"):
-                        net_lbl = "📶"
+                        net_ico = "network-wireless-signal-excellent-symbolic"
                         net_tip = f"Wi-Fi ({iface})"
                     else:
-                        net_lbl = "🌐"
+                        net_ico = "network-wired-symbolic"
                         net_tip = f"Ethernet ({iface})"
             except Exception:
                 pass
-            pills.append((net_lbl, net_tip, "/usr/local/bin/reimsbuntu-netcenter --wifi &", ""))
+            pills.append(("", net_ico, net_tip, "/usr/local/bin/reimsbuntu-netcenter --wifi &", ""))
+
+            bat_raw = self._lbl_sys_clock.get_text().strip()
+            if bat_raw:
+                pct_m = re.search(r"(\d+%)", bat_raw)
+                pct_s = pct_m.group(1) if pct_m else bat_raw
+                charging = ("⚡" in bat_raw) or ("+" in bat_raw)
+                bat_ico = "battery-level-90-charging-symbolic" if charging else "battery-level-90-symbolic"
+                bat_tip = "Статус батареи и питания" if ru else "Battery & AC power status"
+                pills.append((pct_s, bat_ico, bat_tip, "", ""))
 
             _now = _dt.datetime.now()
+            _months_ru = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+            _months_en = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            _m_str = (_months_ru if ru else _months_en)[_now.month - 1]
+            _dt_lbl = f"{_now.day} {_m_str} · {_now.strftime('%H:%M')}"
             clk_tip = _now.strftime("%A, %d %B %Y") + (" — Нажмите для настройки времени" if ru else " — Click to configure Date & Time")
-            pills.append((_now.strftime("%H:%M"), clk_tip, "/usr/local/bin/reimsbuntu-time &", ""))
+            pills.append((_dt_lbl, "", clk_tip, "/usr/local/bin/reimsbuntu-time &", ""))
 
-            stat_sig = tuple((p[0], p[3]) for p in pills)
+            stat_sig = tuple((p[0], p[1], p[4]) for p in pills)
             if stat_sig != self._br_last_stat_sig:
                 self._br_last_stat_sig = stat_sig
                 ch = self._br_stat_box.get_first_child()
@@ -3976,8 +4101,22 @@ class OverviewWindow(Adw.ApplicationWindow):
                     nxt = ch.get_next_sibling()
                     self._br_stat_box.remove(ch)
                     ch = nxt
-                for lbl, tip, cmd, css_cls in pills:
-                    b = Gtk.Button(label=lbl, tooltip_text=tip)
+                for lbl, ico_name, tip, cmd, css_cls in pills:
+                    if ico_name and lbl:
+                        hb_p = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                        im_p = Gtk.Image.new_from_icon_name(ico_name)
+                        im_p.set_pixel_size(14)
+                        lb_p = Gtk.Label(label=lbl)
+                        lb_p.add_css_class("numeric")
+                        hb_p.append(im_p)
+                        hb_p.append(lb_p)
+                        b = Gtk.Button(child=hb_p, tooltip_text=tip)
+                    elif ico_name:
+                        im_p = Gtk.Image.new_from_icon_name(ico_name)
+                        im_p.set_pixel_size(15)
+                        b = Gtk.Button(child=im_p, tooltip_text=tip)
+                    else:
+                        b = Gtk.Button(label=lbl, tooltip_text=tip)
                     b.add_css_class("flat")
                     if css_cls:
                         b.add_css_class(css_cls)
