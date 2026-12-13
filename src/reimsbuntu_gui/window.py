@@ -857,9 +857,13 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         ctrl_box.append(Gtk.Separator())
 
+        ctrl_box.append(Gtk.Separator())
+
         self._btn_tahoe_stop = Gtk.Button(label="■ Stop VM" if en else "■ Остановить")
         self._btn_tahoe_stop.connect("clicked", self._on_tahoe_stop)
         ctrl_box.append(self._btn_tahoe_stop)
+
+        ctrl_box.append(Gtk.Separator())
 
         self._btn_reims_upd = Gtk.Button(
             label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl",
@@ -890,6 +894,34 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         ctrl_box.append(Gtk.Separator())
 
+        snap_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        lbl_snap_t = Gtk.Label(label="Snapshots (qcow2)" if en else "Снимки ВМ (qcow2)", xalign=0.0, hexpand=True)
+        lbl_snap_t.add_css_class("heading")
+        snap_hdr.append(lbl_snap_t)
+        self._btn_snap_save = Gtk.Button(label="+ Save" if en else "+ Снимок", tooltip_text=tr("Создать снимок состояния диска ВМ (когда ВМ остановлена)"))
+        self._btn_snap_save.add_css_class("flat")
+        self._btn_snap_save.connect("clicked", self._on_snap_save)
+        snap_hdr.append(self._btn_snap_save)
+        ctrl_box.append(snap_hdr)
+
+        snap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._snap_list = ["No snapshots" if en else "Нет снимков"]
+        self._dd_snap = Gtk.DropDown.new_from_strings(self._snap_list)
+        self._dd_snap.set_hexpand(True)
+        snap_row.append(self._dd_snap)
+
+        self._btn_snap_rest = Gtk.Button(label="↺", tooltip_text=tr("Откатить ВМ на выбранный снимок"))
+        self._btn_snap_rest.connect("clicked", self._on_snap_restore)
+        snap_row.append(self._btn_snap_rest)
+
+        self._btn_snap_del = Gtk.Button(label="✕", tooltip_text=tr("Удалить выбранный снимок"))
+        self._btn_snap_del.add_css_class("destructive-action")
+        self._btn_snap_del.connect("clicked", self._on_snap_delete)
+        snap_row.append(self._btn_snap_del)
+        ctrl_box.append(snap_row)
+
+        ctrl_box.append(Gtk.Separator())
+
         drv_hdr = Gtk.Label(label="Drivers & Passthrough" if en else "Драйверы и проброс", xalign=0.0)
         drv_hdr.add_css_class("heading")
         ctrl_box.append(drv_hdr)
@@ -917,31 +949,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_displays.connect("notify::selected", self._on_vm_param_changed)
         disp_row.append(self._dd_displays)
         ctrl_box.append(disp_row)
-
-        snap_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        snap_hdr.set_margin_top(4)
-        snap_hdr.append(Gtk.Label(label="Snapshots (qcow2):" if en else "Снимки ВМ (qcow2):", xalign=0.0, hexpand=True))
-        self._btn_snap_save = Gtk.Button(label="+ Save" if en else "+ Снимок", tooltip_text=tr("Создать снимок состояния диска ВМ (когда ВМ остановлена)"))
-        self._btn_snap_save.add_css_class("flat")
-        self._btn_snap_save.connect("clicked", self._on_snap_save)
-        snap_hdr.append(self._btn_snap_save)
-        ctrl_box.append(snap_hdr)
-
-        snap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self._snap_list = ["No snapshots" if en else "Нет снимков"]
-        self._dd_snap = Gtk.DropDown.new_from_strings(self._snap_list)
-        self._dd_snap.set_hexpand(True)
-        snap_row.append(self._dd_snap)
-
-        self._btn_snap_rest = Gtk.Button(label="↺", tooltip_text=tr("Откатить ВМ на выбранный снимок"))
-        self._btn_snap_rest.connect("clicked", self._on_snap_restore)
-        snap_row.append(self._btn_snap_rest)
-
-        self._btn_snap_del = Gtk.Button(label="✕", tooltip_text=tr("Удалить выбранный снимок"))
-        self._btn_snap_del.add_css_class("destructive-action")
-        self._btn_snap_del.connect("clicked", self._on_snap_delete)
-        snap_row.append(self._btn_snap_del)
-        ctrl_box.append(snap_row)
 
         usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
