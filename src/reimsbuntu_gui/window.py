@@ -1686,10 +1686,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         return True
 
     def _bg_check_ota_once(self) -> bool:
-        self._bg_check_ota_periodic()
+        self._bg_check_ota_periodic(open_ui=True)
         return False
 
-    def _bg_check_ota_periodic(self) -> bool:
+    def _bg_check_ota_periodic(self, open_ui: bool = False) -> bool:
         import threading, urllib.request, json
         def _worker():
             try:
@@ -1717,6 +1717,11 @@ class OverviewWindow(Adw.ApplicationWindow):
                                 if get_lang() == "ru"
                                 else f"Update available ({sha})! Click to install"
                             )
+                        is_live = os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs")
+                        if open_ui and not is_live and os.path.exists("/usr/local/bin/reimsbuntu-update-ui"):
+                            if subprocess.call(["pgrep", "-f", "reimsbuntu-update-ui"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+                                subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"], start_new_session=True)
+                                GLib.timeout_add(500, lambda: (subprocess.Popen(["bash", "-c", "wmctrl -a 'Reimsbuntu Update' 2>/dev/null || true"]), False)[-1])
                         return False
                     GLib.idle_add(_highlight)
             except Exception:
@@ -1724,42 +1729,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         threading.Thread(target=_worker, daemon=True).start()
         return True
 
-    def _bg_check_ota_periodic(self) -> bool:
-        try:
-            from gi.repository import Gio
-            import json
-            host = ".".join(["api", "github", "com"])
-            url = f"https://{host}/repos/m1xpkv/Reimsbuntu/commits/main"
-            gf = Gio.File.new_for_uri(url)
-            def _on_loaded(src_obj, res):
-                try:
-                    ok, raw, _etag = src_obj.load_contents_finish(res)
-                    if not ok:
-                        return
-                    sha = json.loads(raw.decode("utf-8")).get("sha", "")[:7]
-                    if not sha:
-                        return
-                    sha_file = os.path.expanduser("~/.config/reimsbuntu/last_ota_sha")
-                    if not os.path.exists(sha_file):
-                        os.makedirs(os.path.dirname(sha_file), exist_ok=True)
-                        open(sha_file, "w").write(sha)
-                        return
-                    cur_sha = open(sha_file).read().strip()
-                    if cur_sha and sha != cur_sha and hasattr(self, "_btn_ota"):
-                        self._btn_ota.remove_css_class("flat")
-                        self._btn_ota.remove_css_class("suggested-action")
-                        self._btn_ota.add_css_class("ota-alert")
-                        self._btn_ota.set_tooltip_text(
-                            "Доступно обновление Reimsbuntu! Нажмите для установки"
-                            if get_lang() == "ru"
-                            else "Reimsbuntu update available! Click to install"
-                        )
-                except Exception:
-                    pass
-            gf.load_contents_async(None, _on_loaded)
-        except Exception:
-            pass
-        return True
 
     def _build_hud_btn(self) -> Gtk.ToggleButton:
         is_run = subprocess.call(["pgrep", "-f", "/usr/local/bin/[c]pu-hud"], stdout=subprocess.DEVNULL) == 0
