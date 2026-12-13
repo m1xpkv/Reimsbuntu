@@ -113,6 +113,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         ts_section_box.append(ts_hdr)
         ts_section_box.append(ts_box)
         content.append(ts_section_box)
+        content.append(self._build_gpu_tuning_panel())
         content.append(self._build_keyboard())
 
         content.set_hexpand(True)
@@ -1606,6 +1607,297 @@ class OverviewWindow(Adw.ApplicationWindow):
                 return cand
         return ""
 
+    def _detect_gpu_caps(self) -> dict:
+        info = {
+            "vendor": "none",
+            "name": "Integrated GPU",
+            "max_clk": 2100, "max_mclk": 7000, "coolbits": False, "prime_avail": os.path.exists("/usr/bin/prime-select"),
+            "min_clk": 200,
+            "cur_clk": 0,
+            "pwr_cur": 0.0,
+            "pwr_lim": None,
+            "pwr_min": 15,
+            "pwr_max": 150,
+            "util": 0,
+            "amd_dpm": "",
+            "amd_cap": "",
+            "amd_hwmon": "",
+            "intel_dir": "",
+        }
+        # 1. NVIDIA (nvidia-smi)
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=name,power.draw,power.limit,power.min_limit,power.max_limit,clocks.gr,clocks.max.gr,utilization.gpu", "--format=csv,noheader,nounits"],
+                stderr=subprocess.DEVNULL, timeout=1.2
+            ).decode("utf-8", "ignore").strip()
+            if out:
+                parts = [x.strip() for x in out.splitlines()[0].split(",")]
+                info["vendor"] = "nvidia"
+                info["name"] = parts[0]
+                try: info["pwr_cur"] = float(parts[1])
+                except Exception: pass
+                try:
+                    if parts[2] not in ("[N/A]", "N/A", ""):
+                        info["pwr_lim"] = int(round(float(parts[2])))
+                except Exception: pass
+                try:
+                    if parts[3] not in ("[N/A]", "N/A", ""):
+                        info["pwr_min"] = max(5, int(round(float(parts[3]))))
+                except Exception: pass
+                try:
+                    if parts[4] not in ("[N/A]", "N/A", ""):
+                        info["pwr_max"] = max(15, int(round(float(parts[4]))))
+                except Exception: pass
+                try: info["cur_clk"] = int(float(parts[5]))
+                except Exception: pass
+                try:
+                    if parts[6] not in ("[N/A]", "N/A", ""):
+                        info["max_clk"] = max(600, int(float(parts[6])))
+                except Exception: pass
+                try: info["util"] = int(float(parts[7]))
+                except Exception: pass
+                return info
+        except Exception:
+            pass
+
+        # 2. AMD Radeon (sysfs DPM + pp_dpm_sclk + hwmon)
+        for dpm in glob.glob("/sys/class/drm/card*/device/power_dpm_force_performance_level"):
+            dev_dir = os.path.dirname(dpm)
+            info["vendor"] = "amd"
+            info["name"] = "AMD Radeon GPU"
+            info["amd_dpm"] = dpm
+            info["amd_dev"] = dev_dir
+            sclk_p = os.path.join(dev_dir, "pp_dpm_sclk")
+            if os.path.exists(sclk_p):
+                info["amd_sclk"] = sclk_p
+                try:
+                    mhz_vals = [int(m) for m in re.findall(r"(\d+)\s*Mhz", open(sclk_p).read(), re.I)]
+                    if mhz_vals:
+                        info["min_clk"] = min(mhz_vals)
+                        info["max_clk"] = max(max(mhz_vals), 600)
+                except Exception:
+                    pass
+            hms = glob.glob(os.path.join(dev_dir, "hwmon/hwmon*"))
+            if hms:
+                info["amd_hwmon"] = hms[0]
+                cap_p = os.path.join(hms[0], "power1_cap")
+                if os.path.exists(cap_p):
+                    info["amd_cap"] = cap_p
+                    try:
+                        info["pwr_lim"] = int(open(cap_p).read().strip()) // 1_000_000
+                        cmin = cap_p.replace("power1_cap", "power1_cap_min")
+                        cmax = cap_p.replace("power1_cap", "power1_cap_max")
+                        if os.path.exists(cmin): info["pwr_min"] = max(5, int(open(cmin).read().strip()) // 1_000_000)
+                        if os.path.exists(cmax): info["pwr_max"] = max(15, int(open(cmax).read().strip()) // 1_000_000)
+                    except Exception:
+                        pass
+            return info
+
+        # 3. Intel Iris Xe / UHD / Arc (sysfs gt_max_freq_mhz)
+        for gt_max in glob.glob("/sys/class/drm/card*/gt_max_freq_mhz"):
+            cdir = os.path.dirname(gt_max)
+            info["vendor"] = "intel"
+            info["name"] = "Intel Graphics (Iris / UHD / Arc)"
+            info["intel_dir"] = cdir
+            try:
+                rp0 = os.path.join(cdir, "gt_RP0_freq_mhz")
+                rpn = os.path.join(cdir, "gt_RPn_freq_mhz")
+                if os.path.exists(rp0): info["max_clk"] = max(600, int(open(rp0).read().strip()))
+                if os.path.exists(rpn): info["min_clk"] = max(100, int(open(rpn).read().strip()))
+            except Exception:
+                pass
+            return info
+
+        return info
+
+    def _build_gpu_tuning_panel(self) -> Gtk.Box:
+        en = get_lang() == "en"
+        caps = self._detect_gpu_caps()
+        self._gpu_caps = caps
+        box, card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._lbl_gpu_tune_stat = Gtk.Label(label="", halign=Gtk.Align.END, hexpand=True)
+        self._lbl_gpu_tune_stat.add_css_class("dim-label"); self._lbl_gpu_tune_stat.add_css_class("numeric")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header.append(self._make_collapsible_header("gpu_tuning", "GPU Tuning" if en else "Настройка видеокарты", card, [self._lbl_gpu_tune_stat]))
+        header.append(self._lbl_gpu_tune_stat); box.append(header)
+        card.add_css_class("card")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        for m in ("top", "bottom", "start", "end"): getattr(inner, f"set_margin_{m}")(10 if m in ("top", "bottom") else 12)
+
+        row_mode = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl_gname = Gtk.Label(label=caps["name"], xalign=0.0, hexpand=True); lbl_gname.add_css_class("heading")
+        row_mode.append(lbl_gname)
+        max_c = caps["max_clk"]
+        eco_c, bal_c = max(caps["min_clk"] + 100, int(round((max_c * 0.57) / 50.0) * 50)), max(caps["min_clk"] + 200, int(round((max_c * 0.78) / 50.0) * 50))
+        self._gpu_preset_clocks = [0, eco_c, bal_c, 0]
+        self._dd_gpu_mode = Gtk.DropDown.new_from_strings([
+            "Auto (Default)" if en else "Авто (Штатно)", f"Silent / Eco ({eco_c} MHz)" if en else f"Тихий / Эко ({eco_c} MHz)",
+            f"Balanced ({bal_c} MHz)" if en else f"Баланс ({bal_c} MHz)", "Max Performance" if en else "Макс. мощность"
+        ])
+        self._dd_gpu_mode.connect("notify::selected", self._on_gpu_preset_changed)
+        row_mode.append(self._dd_gpu_mode)
+        self._dd_gpu_pm = Gtk.DropDown.new_from_strings(["PowerMizer: Auto", "PowerMizer: Adaptive", "PowerMizer: Max Perf"])
+        row_mode.append(self._dd_gpu_pm); inner.append(row_mode)
+
+        row_clocks = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_clocks.append(Gtk.Label(label="Core Max (MHz):" if en else "Ядро макс:"))
+        self._sp_gpu_clk = Gtk.SpinButton.new_with_range(0, max_c, 50); self._sp_gpu_clk.set_value(0); row_clocks.append(self._sp_gpu_clk)
+        row_clocks.append(Gtk.Label(label="Mem Max (MHz):" if en else "Память макс:"))
+        self._sp_gpu_mclk = Gtk.SpinButton.new_with_range(0, caps.get("max_mclk", 7000), 100); self._sp_gpu_mclk.set_value(0)
+        if caps["vendor"] == "intel" or (caps["vendor"] == "amd" and not caps.get("amd_mclk")): self._sp_gpu_mclk.set_sensitive(False)
+        row_clocks.append(self._sp_gpu_mclk)
+        row_clocks.append(Gtk.Label(label="TDP (W):"))
+        self._sp_gpu_pwr = Gtk.SpinButton.new_with_range(caps["pwr_min"], caps["pwr_max"], 5)
+        if caps["pwr_lim"] is not None: self._sp_gpu_pwr.set_value(caps["pwr_lim"])
+        else: self._sp_gpu_pwr.set_value(min(caps["pwr_max"], 45)); self._sp_gpu_pwr.set_sensitive(False)
+        row_clocks.append(self._sp_gpu_pwr); inner.append(row_clocks)
+
+        row_oc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_oc.append(Gtk.Label(label="Core Offset:" if en else "Сдвиг ядра:"))
+        self._sp_gpu_coff = Gtk.SpinButton.new_with_range(-500, 300, 15); self._sp_gpu_coff.set_value(0); row_oc.append(self._sp_gpu_coff)
+        row_oc.append(Gtk.Label(label="Undervolt (mV):" if caps["vendor"] == "amd" else ("Mem Offset:" if en else "Сдвиг памяти:")))
+        self._sp_gpu_moff = Gtk.SpinButton.new_with_range(-150, 50, 5) if caps["vendor"] == "amd" else Gtk.SpinButton.new_with_range(-1000, 1500, 50)
+        self._sp_gpu_moff.set_value(0); row_oc.append(self._sp_gpu_moff)
+        if caps["vendor"] == "nvidia" and not caps.get("coolbits", False):
+            self._sp_gpu_coff.set_sensitive(False); self._sp_gpu_moff.set_sensitive(False)
+            btn_cb = Gtk.Button(label="Enable OC" if en else "Вкл. разгон")
+            btn_cb.connect("clicked", self._on_enable_nvidia_coolbits); row_oc.append(btn_cb)
+        if caps.get("prime_avail", False):
+            self._dd_gpu_prime = Gtk.DropDown.new_from_strings(["PRIME: on-demand", "PRIME: nvidia", "PRIME: intel"])
+            if caps.get("prime_mode") == "nvidia": self._dd_gpu_prime.set_selected(1)
+            elif caps.get("prime_mode") == "intel": self._dd_gpu_prime.set_selected(2)
+            self._dd_gpu_prime.connect("notify::selected", self._on_prime_mode_changed); row_oc.append(self._dd_gpu_prime)
+        btn_gpu_apply = Gtk.Button(label="Apply" if en else "Применить")
+        btn_gpu_apply.add_css_class("suggested-action"); btn_gpu_apply.set_halign(Gtk.Align.END); btn_gpu_apply.set_hexpand(True)
+        btn_gpu_apply.connect("clicked", lambda _b: self._apply_gpu_tuning()); row_oc.append(btn_gpu_apply); inner.append(row_oc)
+
+        card.append(inner); box.append(card)
+        self._refresh_gpu_tuning_stat(); GLib.timeout_add(1500, self._refresh_gpu_tuning_stat)
+        return box
+
+    def _on_gpu_preset_changed(self, dd: Gtk.DropDown, _ps) -> None:
+        idx = dd.get_selected()
+        if 0 <= idx < len(self._gpu_preset_clocks):
+            self._sp_gpu_clk.set_value(self._gpu_preset_clocks[idx])
+            self._apply_gpu_tuning()
+
+    def _on_enable_nvidia_coolbits(self, _btn) -> None:
+        en = get_lang() == "en"
+        cfg = 'Section "OutputClass"\n    Identifier "nvidia-coolbits"\n    MatchDriver "nvidia-drm"\n    Driver "nvidia"\n    Option "Coolbits" "28"\nEndSection\n'
+        subprocess.call(["sudo", "-n", "mkdir", "-p", "/etc/X11/xorg.conf.d"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.call(["sudo", "-n", "bash", "-c", f"printf '%b' '{cfg}' > /etc/X11/xorg.conf.d/20-nvidia-coolbits.conf"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._toasts.add_toast(Adw.Toast(title=("Coolbits=28 written! Restart X11/Reboot to unlock offsets." if en else "Coolbits=28 прописан! Перезапустите сессию для разблокировки разгона."), timeout=4))
+
+    def _on_prime_mode_changed(self, dd: Gtk.DropDown, _ps) -> None:
+        en = get_lang() == "en"
+        mode = ("on-demand", "nvidia", "intel")[dd.get_selected()]
+        subprocess.Popen(["sudo", "-n", "prime-select", mode], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._toasts.add_toast(Adw.Toast(title=(f"PRIME switched to {mode} (re-login to apply)" if en else f"PRIME переключён на {mode} (перезайдите в сессию)"), timeout=3))
+
+    def _apply_gpu_tuning(self) -> None:
+        en = get_lang() == "en"
+        caps = getattr(self, "_gpu_caps", {})
+        vendor = caps.get("vendor", "none")
+        mode_idx = self._dd_gpu_mode.get_selected()
+        pm_idx = self._dd_gpu_pm.get_selected()
+        clk_val = int(self._sp_gpu_clk.get_value())
+        mclk_val = int(self._sp_gpu_mclk.get_value())
+        pwr_val = int(self._sp_gpu_pwr.get_value())
+        coff_val = int(self._sp_gpu_coff.get_value())
+        moff_val = int(self._sp_gpu_moff.get_value())
+
+        def _worker():
+            if vendor == "nvidia":
+                if mode_idx == 3 or pm_idx == 2:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-pm", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                elif mode_idx == 0 and pm_idx == 0:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-pm", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if clk_val > 0:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-lgc", f"210,{clk_val}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-rgc"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if mclk_val > 0:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-lmc", f"405,{mclk_val}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-rmc"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if caps.get("pwr_lim") is not None:
+                    subprocess.call(["sudo", "-n", "nvidia-smi", "-pl", str(pwr_val)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                pm_map = {0: 2, 1: 0, 2: 1}
+                subprocess.call(["nvidia-settings", "-a", f"[gpu:0]/GpuPowerMizerMode={pm_map[pm_idx]}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if caps.get("coolbits"):
+                    for lvl in (2, 3, 4):
+                        subprocess.call(["nvidia-settings", "-a", f"[gpu:0]/GPUGraphicsClockOffset[{lvl}]={coff_val}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        subprocess.call(["nvidia-settings", "-a", f"[gpu:0]/GPUMemoryTransferRateOffset[{lvl}]={moff_val}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            elif vendor == "amd":
+                dpm = caps.get("amd_dpm", "")
+                sclk_f, mclk_f, od_f = caps.get("amd_sclk", ""), caps.get("amd_mclk", ""), caps.get("amd_od", "")
+                need_manual = (clk_val > 0) or (mclk_val > 0) or (moff_val != 0 and bool(od_f))
+                if need_manual and dpm and os.path.exists(dpm):
+                    subprocess.call(["sudo", "-n", "bash", "-c", f"echo manual > {dpm}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if clk_val > 0 and sclk_f and os.path.exists(sclk_f):
+                        st = [m.group(1) for ln in open(sclk_f).read().splitlines() if (m := re.match(r"^(\d+):\s*(\d+)\s*Mhz", ln.strip(), re.I)) and int(m.group(2)) <= clk_val] or ["0"]
+                        subprocess.call(["sudo", "-n", "bash", "-c", f"echo '{' '.join(st)}' > {sclk_f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if mclk_val > 0 and mclk_f and os.path.exists(mclk_f):
+                        mst = [m.group(1) for ln in open(mclk_f).read().splitlines() if (m := re.match(r"^(\d+):\s*(\d+)\s*Mhz", ln.strip(), re.I)) and int(m.group(2)) <= mclk_val] or ["0"]
+                        subprocess.call(["sudo", "-n", "bash", "-c", f"echo '{' '.join(mst)}' > {mclk_f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if moff_val != 0 and od_f and os.path.exists(od_f):
+                        subprocess.call(["sudo", "-n", "bash", "-c", f"echo 'vo {moff_val}' > {od_f} && echo 'c' > {od_f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                elif dpm and os.path.exists(dpm):
+                    lvl = ("low" if (mode_idx == 1 or pm_idx == 1) else ("high" if (mode_idx == 3 or pm_idx == 2) else "auto"))
+                    subprocess.call(["sudo", "-n", "bash", "-c", f"echo {lvl} > {dpm}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                cap_f = caps.get("amd_cap", "")
+                if cap_f and os.path.exists(cap_f):
+                    subprocess.call(["sudo", "-n", "bash", "-c", f"echo {pwr_val * 1_000_000} > {cap_f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            elif vendor == "intel":
+                cdir = caps.get("intel_dir", "")
+                if cdir and os.path.isdir(cdir):
+                    max_f, min_f, boost_f = os.path.join(cdir, "gt_max_freq_mhz"), os.path.join(cdir, "gt_min_freq_mhz"), os.path.join(cdir, "gt_boost_freq_mhz")
+                    t_max = clk_val if clk_val > 0 else caps.get("max_clk", 1300)
+                    t_min = t_max if (mode_idx == 3 or pm_idx == 2) else caps.get("min_clk", 300)
+                    subprocess.call(["sudo", "-n", "bash", "-c", f"echo {t_max} > {max_f}; [ -f {boost_f} ] && echo {t_max} > {boost_f}; [ -f {min_f} ] && echo {t_min} > {min_f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def _done():
+                self._toasts.add_toast(Adw.Toast(title=("Full GPU Tuning applied ✔" if en else "Все настройки GPU применены ✔"), timeout=2))
+                self._refresh_gpu_tuning_stat()
+                return False
+            GLib.idle_add(_done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _refresh_gpu_tuning_stat(self) -> bool:
+        try:
+            if not hasattr(self, "_lbl_gpu_tune_stat"):
+                return False
+            caps = getattr(self, "_gpu_caps", {})
+            vendor = caps.get("vendor", "none")
+            if vendor == "nvidia":
+                out = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=power.draw,clocks.gr,utilization.gpu", "--format=csv,noheader,nounits"],
+                    stderr=subprocess.DEVNULL, timeout=0.6
+                ).decode("utf-8", "ignore").strip()
+                if out:
+                    p_str, c_str, u_str = [x.strip() for x in out.splitlines()[0].split(",")]
+                    self._lbl_gpu_tune_stat.set_text(f"{float(p_str):.1f} W · {c_str} MHz · {u_str}%")
+            elif vendor == "amd":
+                hm = caps.get("amd_hwmon", "")
+                dev_d = caps.get("amd_dev", "")
+                p_uw = int(open(os.path.join(hm, "power1_average")).read().strip()) if hm and os.path.exists(os.path.join(hm, "power1_average")) else 0
+                f_hz = int(open(os.path.join(hm, "freq1_input")).read().strip()) if hm and os.path.exists(os.path.join(hm, "freq1_input")) else 0
+                busy_p = os.path.join(dev_d, "gpu_busy_percent")
+                busy = open(busy_p).read().strip() if dev_d and os.path.exists(busy_p) else "0"
+                self._lbl_gpu_tune_stat.set_text(f"{p_uw / 1_000_000.0:.1f} W · {f_hz // 1_000_000} MHz · {busy}%")
+            elif vendor == "intel":
+                cdir = caps.get("intel_dir", "")
+                act_f = os.path.join(cdir, "gt_act_freq_mhz")
+                if os.path.exists(act_f):
+                    mhz = open(act_f).read().strip()
+                    self._lbl_gpu_tune_stat.set_text(f"{mhz} MHz")
+        except Exception:
+            pass
+        return True
+
     def _build_ts_box(self) -> Gtk.ListBox:
         self._ts_max_temp = 0
         self._ts_max_pwr = 0.0
@@ -1746,7 +2038,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 f"<b>{temp}°C</b>  <span foreground='#888888'>|</span>  Max: <span foreground='{max_color}'><b>{self._ts_max_temp}°C</b></span>"
             )
         except Exception:
-            self._lbl_ts_temp.set_text("N/A")
+            self._lbl_ts_temp.set_markup("<span foreground='#ffa94d'>Try disable Secure Boot</span>")
 
         try:
             freqs = [int(open(p).read().strip()) for p in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")]
@@ -1757,7 +2049,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 f"<b>{mhz} MHz</b>  <span foreground='#888888'>|</span>  Max: <span foreground='#69db7c'><b>{self._ts_max_mhz} MHz</b></span>"
             )
         except Exception:
-            self._lbl_ts_clk.set_text("N/A")
+            self._lbl_ts_clk.set_markup("<span foreground='#ffa94d'>Try disable Secure Boot</span>")
 
         if self._ts_e_unit is not None and self._ts_prev_e is not None:
             e_raw = self._read_msr_reg("0x611")
@@ -1789,9 +2081,9 @@ class OverviewWindow(Adw.ApplicationWindow):
                     )
                 self._ts_rapl_prev_uj, self._ts_rapl_prev_t = uj2, t2
             except Exception:
-                pass
+                self._lbl_ts_pwr.set_markup("<span foreground='#ffa94d'>Try disable Secure Boot</span>")
         else:
-            self._lbl_ts_pwr.set_text("N/A")
+            self._lbl_ts_pwr.set_markup("<span foreground='#ffa94d'>Try disable Secure Boot</span>")
 
         try:
             txt = open("/etc/throttled.conf").read()

@@ -1,12 +1,9 @@
-## What's New in v1.3.0 (Ultra-Light VM-Ready Release)
-- **Out-of-the-Box macOS VM Engine & ~500 MB Idle Footprint**: Zero-daemon X11/Openbox + GTK4 architecture built on Linux `7.3.0-1007-oem` (`udmabuf`, KVM/VFIO, `reims-vgpu`) that keeps host overhead minimal and launches macOS virtual machines right under the hood.
-- **macOS Top Bar Active App Switcher & `Reimsbuntu-OLED` Theme**: Live active window indicator in the header with quick window controls (*Always on Top*, *Fullscreen*, *Minimize*, *Close*) paired with a flat dark Openbox theme (`Reimsbuntu-OLED`) and circular traffic-light buttons.
-- **Unified Glass Capsule Docks & Vector Icons**: Bottom-left power dock and bottom-right system tray redesigned into dark glass pills with monochrome Adwaita symbolic icons, battery percentage, and date/time; collapsible telemetry sections keep `1366×768` layouts clean.
-- **Shared Drop (`~/MacOS-Share`) & QCOW2 Snapshots**: Built-in HTTP file exchange server (`port 8899`) with a dedicated toggle switch and bilingual guide, alongside one-click VM disk snapshot save, rollback, and deletion.
-- **One-Click OpenCore Rebuild & VM Diagnostics**: Safe `Update OpenCore` action preserving Mac serials and UUID for iCloud, plus `.dmg`/`.img` installer mount/eject, live QEMU boot logs, and ZIP bug-report export.
-- **Out-of-the-Box UEFI Secure Boot (`shim` + Signed GRUB)**: Built with Microsoft-signed `shimx64.efi` (`BOOTX64.EFI`), `mmx64.efi`, and Canonical-signed `grubx64.efi` + Linux `7.3.0-1007-oem`, allowing instant Live USB boot and installation without disabling Secure Boot in BIOS.
-- **Pre-Flight Readiness Guard & Smart Installer**: Startup `reims-ctl doctor` check, host-calibrated RAPL TDP presets, dynamic GPU detection, custom Plymouth boot splash, and Wi-Fi `.nmconnection` migration during dual-boot installation.
-
+## What's New in v1.3.0 (Latest Stable Release)
+- **Full-Stack GPU Tuning Panel (NVIDIA, AMD Radeon & Intel)**: Collapsible hardware GPU control panel with live `W · MHz · %` telemetry, performance presets (*Auto*, *Silent / Eco*, *Balanced*, *Max Performance*), *PowerMizer / DPM* policies, core & memory clock locks, TDP power cap, *Core/Mem Offset* & *Undervolt* (`Coolbits` one-click setup), and `PRIME` hybrid graphics switcher.
+- **Out-of-the-Box UEFI Secure Boot (`shim` + Signed GRUB)**: Built with Microsoft-signed `shimx64.efi` (`BOOTX64.EFI`), `mmx64.efi`, and Canonical-signed `grubx64.efi` + Linux `7.3.0-1007-oem`, allowing instant Live USB boot and installation with Secure Boot enabled, plus automatic `Try disable Secure Boot` telemetry hints if MSR access is locked.
+- **macOS-Style Top Bar, Unified Glass Docks & `Reimsbuntu-OLED` Theme**: Live active window switcher (*Always on Top*, *Fullscreen*, *Minimize*, *Close*), floating glass capsule docks with monochrome Adwaita vector icons, integrated battery percentage & date/time, and a native flat dark `Reimsbuntu-OLED` Openbox window theme.
+- **Shared Drop (`~/MacOS-Share`), QCOW2 Snapshots & OpenCore Updater**: Built-in zero-config HTTP file exchange (`http://10.0.2.2:8899`) with toggle switch, live VM disk snapshot manager (`+ Save` / rollback / delete), one-click `Update OpenCore` (preserving Mac serials/UUID), installer `.dmg`/`.img` mount/eject, and diagnostic bug-report ZIP export.
+- **Linux `7.3.0-1007-oem` Kernel & Latest NVIDIA (`620-open+`) Stack**: Native `udmabuf`, KVM/VFIO, and `reims-vgpu` Metal 3D acceleration out of the box with smart host-calibrated RAPL TDP presets (`Eco / Balanced / Performance`).
 
 <p align="center">
   <a href="https://github.com/m1xpkv/reimsbuntu">
@@ -75,11 +72,11 @@ An ultra-lightweight, zero-background Linux operating system (**X11 / Openbox + 
 
 ## Updates (OTA)
 
-Reimsbuntu 1.3.0 includes a built-in **Over-The-Air (OTA) Update Center** (`reimsbuntu-update-ui` + `reimsbuntu-updater`), eliminating the need to re-flash a USB drive after installation:
+Reimsbuntu **1.3.0 Stable** includes a built-in **Over-The-Air (OTA) Update Center** (`reimsbuntu-update-ui` + `reimsbuntu-updater`), allowing existing users to upgrade from `v1.2.0` to `v1.3.0` without re-flashing a USB drive:
 
-* **Zero Background Overhead:** No heavy update daemons run continuously in the background. Update checks are triggered strictly on shell startup or on demand when you click **`↻ Update`** in the top bar of **Reimsbuntu Shell**.
-* **Live Progress & Changelog Preview:** Connects directly to GitHub (`m1xpkv/Reimsbuntu`), displays the latest release notes and commit history, and downloads the update package with a real-time GTK4 progress bar.
-* **Safe Atomic Install, Theme Sync & Snapshot Rollback:** Atomically updates `/usr/lib/reimsbuntu/reimsbuntu_gui`, `/usr/local/bin`, and the `Reimsbuntu-OLED` window theme, creates a pre-update backup snapshot for one-click rollback, updates `/etc/reimsbuntu-release`, and lets you choose between **Reboot Now** or **Reboot Later** (restarting only the desktop shell without interrupting your running VM).
+* **What's New via OTA in v1.3.0:** Instantly delivers the new **GPU Tuning** panel (NVIDIA / AMD / Intel clocks, memory, PowerMizer, OC/Undervolt & PRIME), **macOS Top Bar Active App Switcher**, **Unified Glass Capsule Docks & Vector Icons**, **`Reimsbuntu-OLED` Window Theme**, **Shared Drop (`~/MacOS-Share`)**, **QCOW2 Snapshots**, **One-Click OpenCore Updater**, and **Secure Boot telemetry diagnostics**.
+* **Zero Background Overhead:** No update daemons run in the background. Update checks are triggered strictly on demand when you click **`↻ Update`** in the top-right bar of **Reimsbuntu Shell**.
+* **Live Progress, Changelog & Safe Rollback:** Connects directly to GitHub (`m1xpkv/Reimsbuntu`), previews the latest commit changelog, creates an automatic pre-update snapshot with one-click **Rollback**, and restarts only the desktop shell without interrupting running VMs.
 
 ---
 
@@ -91,7 +88,7 @@ Reimsbuntu 1.3.0 includes a built-in **Over-The-Air (OTA) Update Center** (`reim
 
 ## Performance & Memory Benchmark (`reims-ctl`)
 
-Comparison of running a **macOS QEMU/KVM Virtual Machine (`reims-ctl`)** on identical hardware (**Intel Core i5-12500H, 16 GB RAM, NVMe SSD**) across **Windows (`reims-go`)**, **Standard Ubuntu Desktop (GNOME)**, and **Reimsbuntu 1.2 Stable**:
+Comparison of running a **macOS QEMU/KVM Virtual Machine (`reims-ctl`)** on identical hardware (**Intel Core i5-12500H, 16 GB RAM, NVMe SSD**) across **Windows (`reims-go`)**, **Standard Ubuntu Desktop (GNOME)**, and **Reimsbuntu 1.3.0 Stable**:
 
 | Metric | Windows 11 (`reims-go`) | Ubuntu Desktop (GNOME) | 🏆 **Reimsbuntu** | ⚡ **Reimsbuntu Gain (%)** |
 | :--- | :---: | :---: | :---: | :--- |
@@ -135,11 +132,11 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 ## Writing the ISO Image to a USB Drive
 
 > **IMPORTANT for Windows Users (Rufus):**
-> The `Reimsbuntu-1.2-stable-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
+> The `Reimsbuntu-1.3.0-x86_64.iso` image is a hybrid image (`isohybrid`). When flashing with **Rufus**, you must select **"Write in DD Image mode"** in the pop-up dialog after clicking *Start*. Writing in standard *ISO Image mode* will result in broken boot partitions.
 
 * **Linux (`dd`):**
   ```bash
-  sudo dd if=Reimsbuntu-1.2-stable-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+  sudo dd if=Reimsbuntu-1.3.0-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync
   ```
 * **Windows / macOS:** **Rufus (strictly DD Image mode)** or **BalenaEtcher**.
 
