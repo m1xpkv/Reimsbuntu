@@ -1,4 +1,13 @@
 #!/bin/bash
+
+# Enable touchpad tap-to-click on laptops out of the box
+if command -v xinput >/dev/null 2>&1; then
+    for tid in $(xinput list --id-only 2>/dev/null); do
+        if xinput list-props "$tid" 2>/dev/null | grep -q "libinput Tapping Enabled ("; then
+            xinput set-prop "$tid" "libinput Tapping Enabled" 1 2>/dev/null || true
+        fi
+    done
+fi
 export XDG_CURRENT_DESKTOP=Reimsbuntu
 export GDK_BACKEND=x11
 
