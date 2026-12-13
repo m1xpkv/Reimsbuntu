@@ -104,17 +104,19 @@ class OverviewWindow(Adw.ApplicationWindow):
         content.append(self._build_tdp_panel())
         content.append(Gtk.Separator())
         content.append(self._build_hud_config_panel())
+        ts_box = self._build_ts_box()
         ts_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        ts_lbl = _section_title(tr("CPU Telemetry"))
-        ts_lbl.set_hexpand(True)
+        ts_btn = self._make_collapsible_header("cpu_telemetry", tr("CPU Telemetry"), ts_box)
+        ts_spacer = Gtk.Box(hexpand=True)
         self._ts_paused = False
         self._btn_ts_pause = Gtk.Button(label=tr("⏸ Пауза"))
         self._btn_ts_pause.set_valign(Gtk.Align.CENTER)
         self._btn_ts_pause.connect("clicked", self._on_ts_pause_toggle)
-        ts_hdr.append(ts_lbl)
+        ts_hdr.append(ts_btn)
+        ts_hdr.append(ts_spacer)
         ts_hdr.append(self._btn_ts_pause)
         content.append(ts_hdr)
-        content.append(self._build_ts_box())
+        content.append(ts_box)
         content.append(self._build_keyboard())
 
         content.set_hexpand(True)
@@ -454,11 +456,39 @@ class OverviewWindow(Adw.ApplicationWindow):
         with open(f"{cdir}/hud_opacity", "w", encoding="utf-8") as f:
             f.write(f"{float(d.get('opacity', 0.60)):.2f}")
 
+    def _make_collapsible_header(self, key: str, title_text: str, target_widget: Gtk.Widget) -> Gtk.Button:
+        prefs = self._load_ui_prefs()
+        collapsed = prefs.get("collapsed", {})
+        is_open = not bool(collapsed.get(key, False))
+        target_widget.set_visible(is_open)
+
+        lbl = _section_title(f"{'▾' if is_open else '▸'}  {title_text}")
+        btn = Gtk.Button(child=lbl)
+        btn.add_css_class("flat")
+        btn.set_halign(Gtk.Align.START)
+        btn.set_tooltip_text("Click to collapse / expand section" if get_lang() == "en" else "Нажмите, чтобы свернуть или развернуть блок")
+
+        def _toggle(_b):
+            nxt = not target_widget.get_visible()
+            target_widget.set_visible(nxt)
+            lbl.set_text(f"{'▾' if nxt else '▸'}  {title_text}")
+            pr = self._load_ui_prefs()
+            col = pr.get("collapsed", {})
+            col[key] = not nxt
+            pr["collapsed"] = col
+            fp = os.path.expanduser("~/.config/reimsbuntu/ui.json")
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            open(fp, "w", encoding="utf-8").write(json.dumps(pr))
+
+        btn.connect("clicked", _toggle)
+        return btn
+
     def _build_hud_config_panel(self) -> Gtk.Box:
         en = get_lang() == "en"
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        header.append(_section_title("Corner HUD Overlay" if en else "Настройка углового HUD"))
+        header.append(self._make_collapsible_header("corner_hud", "Corner HUD Overlay" if en else "Настройка углового HUD", card))
 
         cfg = self._load_hud_cfg()
 
@@ -466,8 +496,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         lbl_op.add_css_class("dim-label")
         header.append(lbl_op)
         box.append(header)
-
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         card.add_css_class("card")
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         inner.set_margin_top(10)
@@ -3379,7 +3407,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._colour_label.add_css_class("metric-sub")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        header.append(_section_title(tr("Keyboard light")))
+        kbd_toggle_slot = Gtk.Box()
+        header.append(kbd_toggle_slot)
         header.append(self._colour_label)
         header.append(self._switch)
 
@@ -3421,6 +3450,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
         body.append(left)
         body.append(self._preview)
+        kbd_toggle_slot.append(self._make_collapsible_header("keyboard_light", tr("Keyboard light"), body))
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.append(header)
