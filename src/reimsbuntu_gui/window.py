@@ -2536,14 +2536,15 @@ class OverviewWindow(Adw.ApplicationWindow):
                 p.wait()
             except Exception:
                 pass
-            GLib.idle_add(self._start_reims_doctor_check)
+            GLib.idle_add(lambda: (self._refresh_side_ui(), self._start_reims_doctor_check(), False)[-1])
         threading.Thread(target=_run_and_recheck, daemon=True).start()
 
     def _is_reims_installed(self) -> bool:
-        rc = shutil.which("reims-ctl") or ("/usr/local/bin/reims-ctl" if os.path.isfile("/usr/local/bin/reims-ctl") else None)
+        rc = self._reims_bin()
+        has_rc = os.path.isfile(rc) or (shutil.which(rc) is not None)
         qemu_p = os.path.expanduser("~/.local/share/reims-ctl/qemu/current/bin/qemu-system-x86_64")
         has_qemu = os.path.isfile(qemu_p) or (shutil.which("qemu-system-x86_64") is not None)
-        return bool(rc and has_qemu)
+        return bool(has_rc and has_qemu)
 
     def _start_reims_doctor_check(self) -> None:
         self._reims_checking = True
@@ -2551,7 +2552,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         def _worker():
             fails = []
-            rc = shutil.which("reims-ctl") or "/usr/local/bin/reims-ctl"
+            rc = self._reims_bin()
             if not rc or not os.path.exists(rc):
                 fails.append("reims-ctl binary missing")
             else:
