@@ -252,7 +252,6 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._root_overlay = Gtk.Overlay(child=self._nav)
         self._build_bottom_right_tray()
-        self._root_overlay.add_overlay(self._br_tray)
         self._toasts = Adw.ToastOverlay(child=self._root_overlay)
         self.set_content(self._toasts)
         self._apply_saved_ui_prefs()
@@ -4231,22 +4230,66 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._resync_source = GLib.idle_add(self._resync)
 
 
+    def _position_tray_win(self) -> bool:
+        try:
+            if not hasattr(self, "_tray_win") or not self._tray_win.get_visible():
+                return True
+            disp = Gdk.Display.get_default()
+            mon = disp.get_monitors().get_item(0) if disp else None
+            geo = mon.get_geometry() if mon else None
+            sw = geo.width if geo else 1920
+            sh = geo.height if geo else 1080
+            w = max(240, self._tray_win.get_width() or self._br_tray.get_allocated_width() or 320)
+            h = max(36, self._tray_win.get_height() or self._br_tray.get_allocated_height() or 42)
+            tx = max(0, sw - w)
+            ty = max(0, sh - h - 8)
+            subprocess.Popen(
+                ["wmctrl", "-r", "ReimsbuntuTray", "-e", f"0,{tx},{ty},-1,-1"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            subprocess.Popen(
+                ["wmctrl", "-r", "ReimsbuntuTray", "-b", "add,above,sticky"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+        except Exception:
+            pass
+        return True
+
     def _build_bottom_right_tray(self) -> None:
+        self._tray_win = Gtk.Window(
+            application=self.get_application(),
+            title="ReimsbuntuTray",
+            decorated=False,
+            resizable=False,
+            focusable=False
+        )
+        self._tray_win.add_css_class("reims-tray-win")
         self._br_tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self._br_tray.set_halign(Gtk.Align.END)
-        self._br_tray.set_valign(Gtk.Align.END)
-        self._br_tray.set_margin_end(14)
-        self._br_tray.set_margin_bottom(10)
         self._br_tray.add_css_class("reims-tray-pill")
 
         tray_css = Gtk.CssProvider()
         tray_css.load_from_data(b"""
+        window.reims-tray-win {
+            background-color: transparent;
+            box-shadow: none;
+        }
         .reims-tray-pill {
-            background-color: rgba(14, 17, 23, 0.94);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            border-radius: 14px;
-            padding: 2px 6px;
+            background-color: rgba(14, 17, 23, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-right: none;
+            border-radius: 14px 0px 0px 14px;
+            padding: 2px 0px 2px 6px;
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+        }
+        .reims-desk-strip {
+            min-width: 6px;
+            margin: 0px 0px 0px 4px;
+            border-left: 1px solid rgba(255, 255, 255, 0.18);
+            background-color: rgba(255, 255, 255, 0.03);
+        }
+        .reims-desk-strip:hover {
+            background-color: rgba(98, 160, 234, 0.38);
+            border-left-color: rgba(98, 160, 234, 0.80);
         }
         .reims-tray-sep {
             background-color: rgba(255, 255, 255, 0.22);
@@ -4273,10 +4316,44 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._br_btn_lang.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "xkblayout-state set +1 2>/dev/null || xdotool key Alt_L+Shift_L 2>/dev/null || true"]))
         self._br_tray.append(self._br_btn_lang)
 
+        self._br_btn_desk = Gtk.Box()
+        self._br_btn_desk.set_tooltip_text("Свернуть / вернуть все окна (Show Desktop)" if get_lang() == "ru" else "Minimize / restore all windows (Show Desktop)")
+        self._br_btn_desk.add_css_class("reims-desk-strip")
+        g_desk = Gtk.GestureClick()
+        g_desk.connect("released", lambda _g, _n, _x, _y: self._toggle_show_desktop_tray())
+        self._br_btn_desk.add_controller(g_desk)
+        self._br_tray.append(self._br_btn_desk)
+
         self._br_last_win_sig = None
         self._br_last_stat_sig = None
+        self._tray_win.set_child(self._br_tray)
+        self._tray_win.present()
         self._refresh_br_tray()
+        GLib.idle_add(self._position_tray_win)
         GLib.timeout_add(1500, self._refresh_br_tray)
+
+    def _toggle_show_desktop_tray(self) -> None:
+        try:
+            out = subprocess.check_output(["wmctrl", "-lx"], stderr=subprocess.DEVNULL, timeout=0.4).decode("utf-8", "ignore")
+            app_wids = []
+            for line in out.splitlines():
+                parts = line.split(None, 4)
+                if len(parts) >= 5:
+                    wid, wclass, title = parts[0], parts[2].lower(), parts[4].strip()
+                    if any(k in wclass for k in ("reimsbuntu-gui", "reimsbuntu-tray", "cpu-hud")) or title in ("Reimsbuntu", "ReimsbuntuTray", "Desktop"):
+                        continue
+                    app_wids.append(wid)
+            hidden = getattr(self, "_tray_hidden_wids", [])
+            if app_wids and not hidden:
+                for w in app_wids:
+                    subprocess.Popen(["xdotool", "windowminimize", w], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._tray_hidden_wids = app_wids
+            else:
+                for w in (hidden or app_wids):
+                    subprocess.Popen(["wmctrl", "-i", "-a", w], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._tray_hidden_wids = []
+        except Exception:
+            pass
 
     def _br_app_symbolic(self, text: str) -> tuple[str, str]:
         t = text.lower()
@@ -4401,6 +4478,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             win_sig = (df_active,) + tuple((k[0], len(v), v[-1]) for k, v in groups.items())
             if win_sig != self._br_last_win_sig:
                 self._br_last_win_sig = win_sig
+                GLib.idle_add(self._position_tray_win)
                 ch = self._br_win_box.get_first_child()
                 while ch:
                     nxt = ch.get_next_sibling()
