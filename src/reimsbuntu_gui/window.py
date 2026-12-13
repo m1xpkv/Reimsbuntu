@@ -2485,25 +2485,38 @@ class OverviewWindow(Adw.ApplicationWindow):
                 res.append(fp)
         return res
 
+    def _fmt_bytes_short(self, b: int) -> str:
+        if b < 1024 * 1024:
+            return f"{max(1, b // 1024)} KB" if b > 0 else "0 MB"
+        if b < 1024 ** 3:
+            return f"{b / (1024 ** 2):.1f} MB"
+        return f"{b / (1024 ** 3):.2f} GB"
+
     def _rebuild_snap_list(self) -> None:
         if not hasattr(self, "_dd_snap"):
             return
         en = get_lang() == "en"
         vm = self._selected_vm_name()
         snaps = []
+        labels = []
         if vm:
             disk_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/disk.qcow2")
             if os.path.isfile(disk_p):
                 try:
-                    out = subprocess.check_output([self._qemu_img_bin(), "snapshot", "-l", disk_p], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", "ignore")
-                    for line in out.splitlines():
-                        m = re.match(r"^\s*\d+\s+(\S+)\s+\d", line)
-                        if m:
-                            snaps.append(m.group(1))
+                    out = subprocess.check_output([self._qemu_img_bin(), "info", "--output=json", disk_p], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", "ignore")
+                    info = json.loads(out)
+                    for sp in info.get("snapshots", []):
+                        tag = sp.get("name", "")
+                        if not tag:
+                            continue
+                        sz_bytes = int(sp.get("vm-state-size", 0))
+                        snaps.append(tag)
+                        labels.append(f"{tag} ({self._fmt_bytes_short(sz_bytes)})")
                 except Exception:
                     pass
         self._has_real_snaps = bool(snaps)
-        self._snap_list = snaps if snaps else ["No snapshots" if en else "Нет снимков"]
+        self._snap_names = snaps
+        self._snap_list = labels if labels else ["No snapshots" if en else "Нет снимков"]
         self._dd_snap.set_model(Gtk.StringList.new(self._snap_list))
         self._dd_snap.set_selected(len(self._snap_list) - 1 if snaps else 0)
 
@@ -2549,7 +2562,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         vm = self._selected_vm_name()
         if not vm or not getattr(self, "_has_real_snaps", False) or getattr(self, "_was_vm_running", False):
             return
-        sname = self._snap_list[self._dd_snap.get_selected()]
+        sname = self._snap_names[self._dd_snap.get_selected()]
         dlg = Adw.AlertDialog(
             heading=tr("Откатить ВМ на снимок?"),
             body=tr(f"Текущие изменения в «{vm}» после снимка «{sname}» будут потеряны. Продолжить?")
@@ -2581,7 +2594,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         vm = self._selected_vm_name()
         if not vm or not getattr(self, "_has_real_snaps", False) or getattr(self, "_was_vm_running", False):
             return
-        sname = self._snap_list[self._dd_snap.get_selected()]
+        sname = self._snap_names[self._dd_snap.get_selected()]
         def _worker():
             qimg = self._qemu_img_bin()
             for fp in self._vm_qcow2_paths(vm):
