@@ -1626,6 +1626,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             subprocess.Popen(["/usr/local/bin/reimsbuntu-update-ui"])
         self._btn_ota.connect("clicked", _on_ota_click)
         GLib.timeout_add_seconds(3, self._bg_check_ota_once)
+        GLib.timeout_add_seconds(4, self._bg_auto_sync_time_once)
         GLib.timeout_add_seconds(5400, self._bg_check_ota_periodic)
         return self._btn_ota
 
@@ -1684,6 +1685,34 @@ class OverviewWindow(Adw.ApplicationWindow):
             GLib.idle_add(_apply_ui)
         threading.Thread(target=_worker, daemon=True).start()
         return True
+
+    def _bg_auto_sync_time_once(self) -> bool:
+        def _worker():
+            try:
+                if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
+                    return
+                cur_tz = subprocess.check_output(["timedatectl", "show", "-p", "Timezone", "--value"], stderr=subprocess.DEVNULL, timeout=2).decode().strip()
+                if cur_tz in ("Etc/UTC", "UTC", ""):
+                    import urllib.request, json
+                    det_tz = ""
+                    for g_url in ("http://ip-api.com", "https://ipwho.is"):
+                        try:
+                            req = urllib.request.Request(g_url, headers={"User-Agent": "Reimsbuntu-Time"})
+                            with urllib.request.urlopen(req, timeout=5) as r:
+                                j = json.loads(r.read().decode())
+                                det_tz = j.get("timezone", "") if isinstance(j.get("timezone"), str) else j.get("timezone", {}).get("id", "")
+                            if det_tz and "/" in det_tz:
+                                break
+                        except Exception:
+                            continue
+                    if det_tz and "/" in det_tz:
+                        subprocess.call(["sudo", "-n", "timedatectl", "set-timezone", det_tz], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.call(["sudo", "-n", "timedatectl", "set-ntp", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.call(["sudo", "-n", "systemctl", "enable", "--now", "systemd-timesyncd"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
 
     def _bg_check_ota_once(self) -> bool:
         self._bg_check_ota_periodic(open_ui=True)

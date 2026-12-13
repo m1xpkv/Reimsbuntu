@@ -385,3 +385,6 @@ SDDM_AUTO
 
 echo "ALL ALL=(ALL) NOPASSWD: /usr/sbin/rdmsr, /usr/bin/rdmsr" > "$ROOTFS/etc/sudoers.d/reimsbuntu-rdmsr"
 chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-rdmsr"
+
+echo "ALL ALL=(ALL) NOPASSWD: /usr/bin/timedatectl, /usr/sbin/hwclock, /sbin/hwclock, /usr/bin/systemctl restart systemd-timesyncd, /usr/bin/systemctl enable --now systemd-timesyncd" > "$ROOTFS/etc/sudoers.d/reimsbuntu-time"
+chmod 0440 "$ROOTFS/etc/sudoers.d/reimsbuntu-time"

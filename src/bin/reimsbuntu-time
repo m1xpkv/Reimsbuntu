@@ -194,9 +194,17 @@ class TimeSettingsWindow(Adw.ApplicationWindow):
                 import urllib.request
                 cur_tz = self._get_current_tz()
                 if cur_tz in ("Etc/UTC", "UTC", ""):
-                    req = urllib.request.Request("http://ip-api.com", headers={"User-Agent": "Reimsbuntu-Time"})
-                    with urllib.request.urlopen(req, timeout=4) as r:
-                        det_tz = json.loads(r.read().decode()).get("timezone", "")
+                    det_tz = ""
+                    for g_url in ("http://ip-api.com", "https://ipwho.is"):
+                        try:
+                            req = urllib.request.Request(g_url, headers={"User-Agent": "Reimsbuntu-Time"})
+                            with urllib.request.urlopen(req, timeout=4) as r:
+                                j = json.loads(r.read().decode())
+                                det_tz = j.get("timezone", "") if isinstance(j.get("timezone"), str) else j.get("timezone", {}).get("id", "")
+                            if det_tz and "/" in det_tz:
+                                break
+                        except Exception:
+                            continue
                     if det_tz and "/" in det_tz:
                         subprocess.call(["sudo", "-n", "timedatectl", "set-timezone", det_tz])
                         def _upd_combo():
