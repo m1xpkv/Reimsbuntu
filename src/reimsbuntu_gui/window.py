@@ -1371,6 +1371,24 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._vm_status.set_text((f"Status: Stopped ({mem_gb} GB)" if get_lang() == "en" else f"Статус: Стоп ({mem_gb} GB)"))
         return True
 
+    def _read_msr_reg(self, reg: str):
+        for cmd in (["sudo", "-n", "rdmsr", "-p0", reg], ["rdmsr", "-p0", reg]):
+            try:
+                out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
+                return int(out, 16)
+            except Exception:
+                continue
+        return None
+
+    def _find_rapl_energy_path(self) -> str:
+        for cand in (
+            "/sys/class/powercap/intel-rapl/intel-rapl:0/energy_uj",
+            "/sys/class/powercap/intel-rapl:0/energy_uj",
+        ):
+            if os.path.exists(cand):
+                return cand
+        return ""
+
     def _build_ts_box(self) -> Gtk.ListBox:
         self._ts_max_temp = 0
         self._ts_max_pwr = 0.0
@@ -1379,25 +1397,25 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._ts_prev_t = None
         self._ts_e_unit = None
 
-        self._ts_rapl_path = "/sys/class/powercap/intel-rapl:0/energy_uj"
+        self._ts_rapl_path = self._find_rapl_energy_path()
         self._ts_rapl_prev_uj = None
         self._ts_rapl_prev_t = None
         if not os.path.exists("/dev/cpu/0/msr"):
             subprocess.call(["sudo", "-n", "modprobe", "msr"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            out = subprocess.check_output(["rdmsr", "-p0", "0x606"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
-            u = (int(out, 16) >> 8) & 0x1F
+        e_now = self._read_msr_reg("0x611")
+        if e_now is not None:
+            u_raw = self._read_msr_reg("0x606")
+            u = ((u_raw >> 8) & 0x1F) if u_raw is not None else 14
             self._ts_e_unit = 1.0 / (1 << u)
-            self._ts_prev_e = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+            self._ts_prev_e = e_now & 0xFFFFFFFF
             self._ts_prev_t = time.monotonic()
-        except Exception:
-            if os.path.exists(self._ts_rapl_path):
-                try:
-                    raw_uj = open(self._ts_rapl_path).read().strip()
-                    self._ts_rapl_prev_uj = int(raw_uj)
-                    self._ts_rapl_prev_t = time.monotonic()
-                except Exception:
-                    pass
+        elif self._ts_rapl_path:
+            try:
+                raw_uj = open(self._ts_rapl_path).read().strip()
+                self._ts_rapl_prev_uj = int(raw_uj)
+                self._ts_rapl_prev_t = time.monotonic()
+            except Exception:
+                pass
 
         self._ts_temp_path = "/sys/class/thermal/thermal_zone0/temp"
         for z in glob.glob("/sys/class/thermal/thermal_zone*"):
@@ -1478,10 +1496,11 @@ class OverviewWindow(Adw.ApplicationWindow):
                     r = self._ts_box.get_row_at_index(idx)
                     if r:
                         r.set_opacity(1.0)
-            try:
-                self._ts_prev_e = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+            e_now = self._read_msr_reg("0x611")
+            if e_now is not None:
+                self._ts_prev_e = e_now & 0xFFFFFFFF
                 self._ts_prev_t = time.monotonic()
-            except Exception:
+            else:
                 self._ts_prev_e = None
             self._refresh_ts_telemetry()
             self._toasts.add_toast(Adw.Toast(title=tr("Мониторинг CPU возобновлён"), timeout=2))
@@ -1524,8 +1543,9 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._lbl_ts_clk.set_text("N/A")
 
         if self._ts_e_unit is not None and self._ts_prev_e is not None:
-            try:
-                e2 = int(subprocess.check_output(["rdmsr", "-p0", "0x611"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip(), 16) & 0xFFFFFFFF
+            e_raw = self._read_msr_reg("0x611")
+            if e_raw is not None:
+                e2 = e_raw & 0xFFFFFFFF
                 t2 = time.monotonic()
                 de = e2 - self._ts_prev_e if e2 >= self._ts_prev_e else (e2 + 4294967296 - self._ts_prev_e)
                 dt = t2 - self._ts_prev_t
@@ -1537,8 +1557,6 @@ class OverviewWindow(Adw.ApplicationWindow):
                         f"<b>{pwr:.1f} W</b>  <span foreground='#888888'>|</span>  Max: <span foreground='#ffa94d'><b>{self._ts_max_pwr:.1f} W</b></span>"
                     )
                 self._ts_prev_e, self._ts_prev_t = e2, t2
-            except Exception:
-                pass
         elif getattr(self, "_ts_rapl_prev_uj", None) is not None and os.path.exists(getattr(self, "_ts_rapl_path", "")):
             try:
                 uj2 = int(subprocess.check_output(["sudo", "-n", "cat", self._ts_rapl_path], stderr=subprocess.DEVNULL, timeout=0.3).decode().strip())
@@ -1908,9 +1926,11 @@ class OverviewWindow(Adw.ApplicationWindow):
                 is_amd = "AuthenticAMD" in cpu_info
                 has_pstate = hw_backend.has_turbo_support()
                 has_boost = os.path.exists("/sys/devices/system/cpu/cpufreq/boost")
-                has_msr = os.path.exists("/dev/cpu/0/msr")
+                msr_readable = self._read_msr_reg("0x611") is not None
+                rapl_readable = bool(self._find_rapl_energy_path())
+                has_msr = bool(msr_readable or rapl_readable)
                 cpu_vendor = "VM (Hypervisor)" if is_vm else ("Intel" if is_intel else ("AMD" if is_amd else "Generic x86"))
-                _append_log(f"  -> CPU: {cpu_vendor} | pstate={has_pstate} | boost={has_boost} | msr={has_msr}")
+                _append_log(f"  -> CPU: {cpu_vendor} | pstate={has_pstate} | boost={has_boost} | msr_0x611={msr_readable} | rapl_sysfs={rapl_readable}")
 
                 time.sleep(0.25)
                 _append_log("[HUD] Probing GPU & thermal sensors...")
