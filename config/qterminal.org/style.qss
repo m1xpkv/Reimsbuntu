@@ -1,0 +1,7 @@
+QMainWindow, QWidget { background-color: #14151a; color: #e5e7eb; border: none; }
+QTabWidget::pane { border: none; background: #14151a; margin: 0px; padding: 0px; }
+QTabBar { background: #14151a; border: none; qproperty-drawBase: 0; }
+QTabBar::tab:only-one { width: 0px; height: 0px; margin: 0px; padding: 0px; border: none; }
+QTabBar::tab { background: #1a1c23; color: #8b92a5; padding: 5px 14px; border: none; border-radius: 6px; margin: 3px 2px; font-size: 11px; }
+QTabBar::tab:selected { background: #262a36; color: #f3f4f6; }
+QTabBar::close-button { width: 0px; height: 0px; image: none; }

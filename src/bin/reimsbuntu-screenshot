@@ -1,4 +1,7 @@
 #!/bin/bash
+exec 9>"/tmp/.reims_screenshot.flock"
+flock -n 9 || exit 0
+
 mkdir -p "$HOME/Pictures"
 FILE="$HOME/Pictures/Screenshot_$(date +%Y%m%d_%H%M%S).png"
 if [ "$1" = "--area" ]; then
@@ -7,4 +10,5 @@ if [ "$1" = "--area" ]; then
 else
     scrot "$FILE" || exit 0
 fi
-xclip -selection clipboard -t image/png -i "$FILE" >/dev/null 2>&1 &
+xclip -selection clipboard -t image/png -i "$FILE" 9>&- >/dev/null 2>&1 &
+sleep 0.35

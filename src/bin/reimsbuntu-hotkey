@@ -1,4 +1,7 @@
 #!/bin/bash
+exec 9>"/tmp/.reims_hk_${1:-act}.flock"
+flock -n 9 || exit 0
+
 export DISPLAY="${DISPLAY:-:0}"
 
 case "$1" in
@@ -10,7 +13,7 @@ case "$1" in
                 xdotool windowminimize "$wid" 2>/dev/null || true
             done
         else
-            /usr/bin/reimsbuntu-gui >/tmp/reimsbuntu-gui.log 2>&1 &
+            /usr/bin/reimsbuntu-gui 9>&- >/tmp/reimsbuntu-gui.log 2>&1 &
         fi
         ;;
     kill-vm)
@@ -20,9 +23,9 @@ case "$1" in
         ;;
     terminal)
         if command -v qterminal >/dev/null 2>&1; then
-            qterminal &
+            qterminal 9>&- &
         else
-            x-terminal-emulator &
+            x-terminal-emulator 9>&- &
         fi
         ;;
     toggle-vm-focus)
@@ -38,3 +41,5 @@ case "$1" in
         fi
         ;;
 esac
+
+sleep 0.35
