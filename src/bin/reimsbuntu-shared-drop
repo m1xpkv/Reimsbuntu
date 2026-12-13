@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+import os
+import html
+import urllib.parse
+from email.parser import BytesParser
+from email.policy import default
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+ROOT = os.path.expanduser("~/MacOS-Share")
+os.makedirs(ROOT, exist_ok=True)
+
+
+class DropHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        rel = urllib.parse.unquote(self.path.split("?", 1)[0]).lstrip("/")
+        if not rel:
+            items = sorted(os.listdir(ROOT))
+            rows = "".join(
+                f'<li><a href="/{urllib.parse.quote(f)}">{html.escape(f)}</a> '
+                f'<span class="sz">({os.path.getsize(os.path.join(ROOT, f)) // 1024} KB)</span></li>'
+                for f in items
+                if os.path.isfile(os.path.join(ROOT, f))
+            ) or '<li class="sz">Empty folder</li>'
+            css = (
+                "body{background:#111318;color:#e6edf3;font-family:-apple-system,sans-serif;"
+                "max-width:640px;margin:40px auto;padding:0 16px}"
+                "h2{color:#58a6ff}form{background:#161b22;padding:16px;border-radius:10px;"
+                "border:1px solid #30363d;margin-bottom:20px}"
+                "input[type=submit]{background:#238636;color:#fff;border:0;padding:8px 16px;"
+                "border-radius:6px;cursor:pointer;font-weight:600}"
+                "li{padding:8px 0;border-bottom:1px solid #21262d}"
+                "a{color:#79c0ff;text-decoration:none}.sz{color:#8b949e;font-size:13px}"
+            )
+            page = (
+                f'<!doctype html><html><head><meta charset="utf-8"><title>Reimsbuntu Shared Drop</title>'
+                f'<style>{css}</style></head><body><h2>Reimsbuntu &harr; macOS Shared Drop</h2>'
+                f'<form method="post" enctype="multipart/form-data">'
+                f'<input type="file" name="file" multiple required> '
+                f'<input type="submit" value="Upload to Linux"></form><ul>{rows}</ul></body></html>'
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
+
+        fp = os.path.abspath(os.path.join(ROOT, rel))
+        if not fp.startswith(os.path.abspath(ROOT)) or not os.path.isfile(fp):
+            self.send_error(404)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(fp)}"')
+        self.send_header("Content-Length", str(os.path.getsize(fp)))
+        self.end_headers()
+        with open(fp, "rb") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+    def do_POST(self):
+        cl = int(self.headers.get("Content-Length", "0"))
+        ct = self.headers.get("Content-Type", "")
+        raw = f"Content-Type: {ct}\r\n\r\n".encode("utf-8") + self.rfile.read(cl)
+        msg = BytesParser(policy=default).parsebytes(raw)
+        for part in msg.iter_parts():
+            fn = part.get_filename()
+            if fn:
+                with open(os.path.join(ROOT, os.path.basename(fn)), "wb") as out:
+                    out.write(part.get_payload(decode=True) or b"")
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.end_headers()
+
+
+if __name__ == "__main__":
+    HTTPServer(("0.0.0.0", 8899), DropHandler).serve_forever()
