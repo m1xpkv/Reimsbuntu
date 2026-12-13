@@ -104,6 +104,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         content.append(self._build_tdp_panel())
         content.append(Gtk.Separator())
         content.append(self._build_hud_config_panel())
+        ts_section_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ts_box = self._build_ts_box()
         ts_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         ts_btn = self._make_collapsible_header("cpu_telemetry", tr("CPU Telemetry"), ts_box)
@@ -115,20 +116,31 @@ class OverviewWindow(Adw.ApplicationWindow):
         ts_hdr.append(ts_btn)
         ts_hdr.append(ts_spacer)
         ts_hdr.append(self._btn_ts_pause)
-        content.append(ts_hdr)
-        content.append(ts_box)
+        ts_section_box.append(ts_hdr)
+        ts_section_box.append(ts_box)
+        content.append(ts_section_box)
         content.append(self._build_keyboard())
 
         content.set_hexpand(True)
+        content.set_vexpand(True)
+        left_p = self._build_left_panel()
+        left_p.set_size_request(290, -1)
+        left_p.set_hexpand(False)
+
+        side_p = self._build_side_panel()
+        side_p.set_size_request(315, -1)
+        side_p.set_hexpand(False)
+
         main_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        main_split.append(self._build_left_panel())
+        main_split.append(left_p)
         main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         main_split.append(content)
         main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        main_split.append(self._build_side_panel())
+        main_split.append(side_p)
         clamp = Adw.Clamp(maximum_size=1920, tightening_threshold=1920, child=main_split)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                       child=clamp, vexpand=True)
+        self._main_scroller = scroller
 
         overlay = Gtk.Overlay(child=scroller)
         pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.END)
@@ -466,12 +478,18 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn = Gtk.Button(child=lbl)
         btn.add_css_class("flat")
         btn.set_halign(Gtk.Align.START)
+        btn.set_focus_on_click(False)
+        btn.set_can_focus(False)
         btn.set_tooltip_text("Click to collapse / expand section" if get_lang() == "en" else "Нажмите, чтобы свернуть или развернуть блок")
 
         def _toggle(_b):
+            vadj = self._main_scroller.get_vadjustment() if hasattr(self, "_main_scroller") else None
+            saved_v = vadj.get_value() if vadj else 0.0
             nxt = not target_widget.get_visible()
             target_widget.set_visible(nxt)
             lbl.set_text(f"{'▾' if nxt else '▸'}  {title_text}")
+            if vadj is not None:
+                GLib.idle_add(lambda: (vadj.set_value(saved_v), False)[-1])
             pr = self._load_ui_prefs()
             col = pr.get("collapsed", {})
             col[key] = not nxt
