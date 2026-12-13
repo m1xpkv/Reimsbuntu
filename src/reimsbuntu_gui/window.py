@@ -611,38 +611,55 @@ class OverviewWindow(Adw.ApplicationWindow):
         row1.append(sc_op)
         inner.append(row1)
 
-        metrics_rows = [
-            [
-                ("show_gpu", "GPU", True),
-                ("show_cpu", "CPU", True),
-                ("show_ram", "RAM", True),
-                ("show_clk", "CLK", True),
-                ("show_tdp", "TDP", True),
-                ("show_fps", "FPS", True),
-            ],
-            [
-                ("show_fan_cpu", "FAN CPU", False),
-                ("show_fan_gpu", "FAN GPU", False),
-                ("show_vm_ram", "VM RAM", True),
-                ("show_bat", "BAT", False) if hw_backend.has_battery() else None,
-                ("show_net", "NET", False),
-                ("show_zram", "ZRAM", False),
-                ("show_swap", "SWAP", False),
-            ]
+        all_metrics = [
+            ("show_gpu", "GPU", True),
+            ("show_cpu", "CPU", True),
+            ("show_ram", "RAM", True),
+            ("show_clk", "CLK", True),
+            ("show_tdp", "TDP", True),
+            ("show_fps", "FPS", True),
+            ("show_fan_cpu", "FAN CPU", False),
+            ("show_fan_gpu", "FAN GPU", False),
+            ("show_vm_ram", "VM RAM", True),
+            ("show_net", "NET", False),
+            ("show_zram", "ZRAM", False),
+            ("show_swap", "SWAP", False),
         ]
-        for mrow in metrics_rows:
-            rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, homogeneous=True)
-            for item in mrow:
-                if item is None: continue
-                mkey, mlabel, mdef = item
-                chk = Gtk.CheckButton(label=mlabel, active=bool(cfg.get(mkey, mdef)))
-                def _on_chk(c, k=mkey):
-                    d = self._load_hud_cfg()
-                    d[k] = c.get_active()
-                    self._save_hud_cfg(d)
-                chk.connect("toggled", _on_chk)
-                rbox.append(chk)
-            inner.append(rbox)
+        if hw_backend.has_battery():
+            all_metrics.append(("show_bat", "BAT", False))
+
+        mgrid = Gtk.Grid(column_spacing=12, row_spacing=6, column_homogeneous=True)
+        cols = 5
+        for idx, (mkey, mlabel, mdef) in enumerate(all_metrics):
+            chk = Gtk.CheckButton(label=mlabel, active=bool(cfg.get(mkey, mdef)))
+            chk.set_halign(Gtk.Align.START)
+            def _on_chk(c, k=mkey):
+                d = self._load_hud_cfg()
+                d[k] = c.get_active()
+                self._save_hud_cfg(d)
+            chk.connect("toggled", _on_chk)
+            mgrid.attach(chk, idx % cols, idx // cols, 1, 1)
+        inner.append(mgrid)
+
+        ui_polish_css = Gtk.CssProvider()
+        ui_polish_css.load_from_string("""
+            dropdown > button {
+                background-color: rgba(255, 255, 255, 0.065);
+                border: 1px solid rgba(255, 255, 255, 0.18);
+                border-radius: 8px;
+                padding: 3px 10px;
+            }
+            dropdown > button:hover {
+                background-color: rgba(255, 255, 255, 0.11);
+                border-color: rgba(255, 255, 255, 0.30);
+            }
+            spinbutton {
+                background-color: rgba(255, 255, 255, 0.05);
+                border: 1px solid rgba(255, 255, 255, 0.16);
+                border-radius: 8px;
+            }
+        """)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), ui_polish_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         card.append(inner)
         box.append(card)
