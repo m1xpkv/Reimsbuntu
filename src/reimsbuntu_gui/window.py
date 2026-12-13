@@ -2659,6 +2659,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.append(btn_restart_shell)
 
         left.append(Gtk.Separator())
+        en = get_lang() == "en"
+        hk_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         hk_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         hk_card.add_css_class("card")
         hk_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -2666,11 +2668,6 @@ class OverviewWindow(Adw.ApplicationWindow):
         hk_in.set_margin_bottom(8)
         hk_in.set_margin_start(10)
         hk_in.set_margin_end(10)
-
-        en = get_lang() == "en"
-        hk_title = Gtk.Label(label="Hotkeys" if en else "Горячие клавиши", xalign=0.0)
-        hk_title.add_css_class("dim-label")
-        hk_in.append(hk_title)
 
         hotkeys = [
             ("Ctrl+Alt+G", "Reimsbuntu" if en else "Окно Reimsbuntu"),
@@ -2688,7 +2685,28 @@ class OverviewWindow(Adw.ApplicationWindow):
             hk_in.append(r)
 
         hk_card.append(hk_in)
-        left.append(hk_card)
+        hk_btn = self._make_collapsible_header("hotkeys", "Hotkeys" if en else "Горячие клавиши", hk_card)
+        hk_btn.set_halign(Gtk.Align.START)
+        hk_btn.set_hexpand(False)
+        stack = [hk_btn.get_child()]
+        while stack:
+            w_cur = stack.pop()
+            if not w_cur:
+                continue
+            w_cur.remove_css_class("heading")
+            if isinstance(w_cur, Gtk.Label):
+                w_cur.add_css_class("dim-label")
+            ch = w_cur.get_first_child()
+            while ch:
+                stack.append(ch)
+                ch = ch.get_next_sibling()
+        hk_css = Gtk.CssProvider()
+        hk_css.load_from_string("button.hk-mini, button.hk-mini label { min-height: 18px; min-width: 0; padding: 1px 6px; font-size: 11.5px; font-weight: 500; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), hk_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        hk_btn.add_css_class("hk-mini")
+        hk_section.append(hk_btn)
+        hk_section.append(hk_card)
+        left.append(hk_section)
 
         return left
 
