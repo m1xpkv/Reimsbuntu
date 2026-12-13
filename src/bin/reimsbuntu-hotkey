@@ -1,0 +1,40 @@
+#!/bin/bash
+export DISPLAY="${DISPLAY:-:0}"
+
+case "$1" in
+    show-gui)
+        if pgrep -f "/usr/bin/reimsbuntu-gui" >/dev/null 2>&1; then
+            wmctrl -x -a "reimsbuntu-gui" 2>/dev/null || wmctrl -a "Reimsbuntu" 2>/dev/null || true
+            # Сворачиваем перекрывающие окна, если Reimsbuntu в слое below
+            for wid in $(wmctrl -l | awk '$0 !~ /Reimsbuntu/ {print $1}'); do
+                xdotool windowminimize "$wid" 2>/dev/null || true
+            done
+        else
+            /usr/bin/reimsbuntu-gui >/tmp/reimsbuntu-gui.log 2>&1 &
+        fi
+        ;;
+    kill-vm)
+        reims-ctl stop >/dev/null 2>&1 || true
+        pkill -9 -f "qemu-system-x86_64" 2>/dev/null || true
+        notify-send -u normal "Reimsbuntu VM" "Виртуальная машина принудительно остановлена (Force Kill)" 2>/dev/null || true
+        ;;
+    terminal)
+        if command -v qterminal >/dev/null 2>&1; then
+            qterminal &
+        else
+            x-terminal-emulator &
+        fi
+        ;;
+    toggle-vm-focus)
+        VM_WID=$(wmctrl -l | grep -iE "QEMU|macOS|Tahoe|Sequoia|Sonoma" | awk '{print $1}' | head -n1)
+        ACTIVE_WID=$(printf "0x%08x" "$(xdotool getactivewindow 2>/dev/null || echo 0)")
+        if [ -n "$VM_WID" ] && [ "$ACTIVE_WID" != "$VM_WID" ]; then
+            wmctrl -i -a "$VM_WID" 2>/dev/null || true
+        else
+            wmctrl -a "Reimsbuntu" 2>/dev/null || true
+            for wid in $(wmctrl -l | grep -iE "QEMU|macOS|Tahoe|Sequoia|Sonoma" | awk '{print $1}'); do
+                xdotool windowminimize "$wid" 2>/dev/null || true
+            done
+        fi
+        ;;
+esac

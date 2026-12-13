@@ -2674,9 +2674,8 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         hotkeys = [
             ("Ctrl+Alt+G", "Reimsbuntu" if en else "Окно Reimsbuntu"),
-            ("Ctrl+Alt+K", "Force Kill Tahoe" if en else "Закрыть Tahoe"),
+            ("Ctrl+Alt+K", "Force stop VM" if en else "Force stop VM"),
             ("Ctrl+Alt+T", "Terminal" if en else "Терминал"),
-            ("F12", "Switch Mouse/KB" if en else "Мышь macOS/Linux"),
         ]
         for k_bind, k_desc in hotkeys:
             r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)

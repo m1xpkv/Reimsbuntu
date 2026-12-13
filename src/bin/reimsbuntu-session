@@ -41,6 +41,16 @@ if "reimsbuntu-screenshot" not in txt and "<keyboard>" in txt:
     txt = txt.replace("<keyboard>", "<keyboard>\n" + keys, 1)
     changed = True
 
+if "reimsbuntu-hotkey" not in txt and "<keyboard>" in txt:
+        hk_xml = """  <keybind key="C-A-g"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey show-gui</command></action></keybind>
+  <keybind key="C-A-Cyrillic_pe"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey show-gui</command></action></keybind>
+  <keybind key="C-A-k"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey kill-vm</command></action></keybind>
+  <keybind key="C-A-Cyrillic_el"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey kill-vm</command></action></keybind>
+  <keybind key="C-A-t"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey terminal</command></action></keybind>
+  <keybind key="C-A-Cyrillic_ie"><action name="Execute"><command>/usr/local/bin/reimsbuntu-hotkey terminal</command></action></keybind>"""
+        txt = txt.replace("<keyboard>", "<keyboard>\n" + hk_xml, 1)
+        changed = True
+
 if "ReimsbuntuRulesApplied" not in txt and "<applications>
     <application name="reimsbuntu-gui"><decor>no</decor><layer>below</layer><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>
     <application name="reimsbuntu-update-ui"><decor>no</decor><layer>above</layer><position force="yes"><x>center</x><y>center</y></position></application>
