@@ -861,9 +861,31 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_tahoe_stop.connect("clicked", self._on_tahoe_stop)
         ctrl_box.append(self._btn_tahoe_stop)
 
-        self._btn_reims_upd = Gtk.Button(label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl")
+        self._btn_reims_upd = Gtk.Button(
+            label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl",
+            tooltip_text="Update reims-ctl & QEMU from source" if en else "Обновить reims-ctl и QEMU из исходников"
+        )
         self._btn_reims_upd.connect("clicked", self._on_open_reims_updater)
         ctrl_box.append(self._btn_reims_upd)
+
+        self._btn_oc_upd = Gtk.Button(
+            label="⚙ Update OpenCore" if en else "⚙ Обновить OpenCore",
+            tooltip_text="Rebuild OpenCore bootloader keeping Mac serials & UUID" if en else "Пересобрать загрузчик OpenCore с сохранением серийных номеров и UUID Mac"
+        )
+        self._btn_oc_upd.connect("clicked", self._on_update_opencore)
+        ctrl_box.append(self._btn_oc_upd)
+
+        lbl_oc_hint = Gtk.Label(
+            label="Run after updating reims-ctl or before macOS updates (keeps Mac serials/iCloud)"
+            if en else
+            "Нажимайте после обновления reims-ctl или перед апдейтом macOS (сохраняет iCloud)",
+            xalign=0.5,
+            wrap=True,
+            justify=Gtk.Justification.CENTER
+        )
+        lbl_oc_hint.add_css_class("dim-label")
+        lbl_oc_hint.add_css_class("caption")
+        ctrl_box.append(lbl_oc_hint)
         self._start_reims_doctor_check()
 
         ctrl_box.append(Gtk.Separator())
@@ -1419,6 +1441,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         else:
             self._btn_vm_start.set_tooltip_text("")
         self._btn_tahoe_stop.set_sensitive(running)
+        if hasattr(self, "_btn_oc_upd"):
+            self._btn_oc_upd.set_sensitive((not running) and has_vms and ok_reims)
 
         if running:
             self._vm_status.set_text((f"Status: {'Paused' if paused else 'Running'} ({mem_gb} GB)" if get_lang() == "en" else f"Статус: {'Пауза' if paused else 'Запущена'} ({mem_gb} GB)"))
@@ -2838,6 +2862,48 @@ class OverviewWindow(Adw.ApplicationWindow):
             gb_val = mem_s.rstrip("G")
             self._vm_status.set_text(f"Status: Stopped ({gb_val} GB)" if get_lang() == "en" else f"Статус: Стоп ({gb_val} GB)")
         self._refresh_side_ui()
+
+    def _on_update_opencore(self, _btn) -> None:
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        if not vm or getattr(self, "_was_vm_running", False):
+            return
+        dlg = Adw.AlertDialog(
+            heading="Update OpenCore Bootloader" if en else "Обновить загрузчик OpenCore",
+            body=(
+                f"Rebuild OpenCore image for «{vm}» using installed reims-util while preserving Mac serial numbers and UUID?"
+                if en else
+                f"Пересобрать образ загрузчика OpenCore для «{vm}» с сохранением серийных номеров и UUID Mac?"
+            )
+        )
+        dlg.add_response("cancel", "Cancel" if en else "Отмена")
+        dlg.add_response("run", "Rebuild OpenCore" if en else "Обновить OpenCore")
+        dlg.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
+
+        def _on_resp(_d, resp):
+            if resp != "run":
+                return
+            self._btn_oc_upd.set_sensitive(False)
+            self._toasts.add_toast(Adw.Toast(
+                title=f"Updating OpenCore for {vm}..." if en else f"Обновление OpenCore для {vm}...",
+                timeout=3
+            ))
+            def _worker():
+                rc = subprocess.call([self._reims_bin(), "update-opencore", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                def _done():
+                    self._btn_oc_upd.set_sensitive(True)
+                    self._toasts.add_toast(Adw.Toast(
+                        title=(f"OpenCore updated for {vm} ✔" if rc == 0 else "Failed to update OpenCore")
+                        if en else
+                        (f"OpenCore для {vm} обновлён ✔" if rc == 0 else "Ошибка обновления OpenCore"),
+                        timeout=3
+                    ))
+                    return False
+                GLib.idle_add(_done)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
 
     def _on_open_reims_updater(self, _btn) -> None:
         if hasattr(self, "_toasts"):
