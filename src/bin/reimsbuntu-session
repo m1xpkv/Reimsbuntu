@@ -5,6 +5,8 @@ if command -v xinput >/dev/null 2>&1; then
     for tid in $(xinput list --id-only 2>/dev/null); do
         if xinput list-props "$tid" 2>/dev/null | grep -q "libinput Tapping Enabled ("; then
             xinput set-prop "$tid" "libinput Tapping Enabled" 1 2>/dev/null || true
+            xinput set-prop "$tid" "libinput Scroll Method Enabled" 1 0 0 2>/dev/null || true
+            xinput set-prop "$tid" "libinput Natural Scrolling Enabled" 1 2>/dev/null || true
         fi
     done
 fi
