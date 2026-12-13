@@ -144,36 +144,43 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._main_scroller = scroller
 
         overlay = Gtk.Overlay(child=scroller)
-        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.END)
-        pwr_box.set_margin_start(16)
-        pwr_box.set_margin_bottom(14)
+        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2, halign=Gtk.Align.START, valign=Gtk.Align.END)
+        pwr_box.set_margin_start(14)
+        pwr_box.set_margin_bottom(10)
+        pwr_box.add_css_class("reims-tray-pill")
 
         _pwr_prov = Gtk.CssProvider()
         _pwr_prov.load_from_string("""
-            button.pwr-off { background-image: none; background-color: rgba(255, 69, 58, 0.32); color: #ff453a; border: 1px solid rgba(255, 69, 58, 0.75); }
-            button.pwr-off:hover { background-image: none; background-color: rgba(255, 69, 58, 0.52); }
-            button.pwr-reb { background-image: none; background-color: rgba(255, 159, 10, 0.32); color: #ff9f0a; border: 1px solid rgba(255, 159, 10, 0.75); }
-            button.pwr-reb:hover { background-image: none; background-color: rgba(255, 159, 10, 0.52); }
-            button.pwr-hib { background-image: none; background-color: rgba(48, 209, 88, 0.25); color: #30d158; border: 1px solid rgba(48, 209, 88, 0.65); }
-            button.pwr-hib:hover { background-image: none; background-color: rgba(48, 209, 88, 0.45); }
+            button.pwr-off { color: #ff5f56; border-radius: 10px; }
+            button.pwr-off:hover { background-color: rgba(255, 95, 86, 0.16); color: #ff7b72; }
+            button.pwr-reb { color: #ffbd2e; border-radius: 10px; }
+            button.pwr-reb:hover { background-color: rgba(255, 189, 46, 0.16); color: #ffd35c; }
+            button.pwr-hib { color: #27c93f; border-radius: 10px; }
+            button.pwr-hib:hover { background-color: rgba(39, 201, 63, 0.16); color: #4ae160; }
         """)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _pwr_prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
 
-        btn_off = Gtk.Button(icon_name="system-shutdown-symbolic", tooltip_text=tr("Выключить компьютер / ноутбук"))
+        img_off = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
+        img_off.set_pixel_size(15)
+        btn_off = Gtk.Button(child=img_off, tooltip_text=tr("Выключить компьютер / ноутбук"))
+        btn_off.add_css_class("flat")
         btn_off.add_css_class("pwr-off")
-        btn_off.set_size_request(38, 38)
         btn_off.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl poweroff || sudo -n systemctl poweroff || sudo -n poweroff"]))
         pwr_box.append(btn_off)
 
-        btn_reb = Gtk.Button(label="↻", tooltip_text=tr("Перезагрузить ноутбук"))
+        img_reb = Gtk.Image.new_from_icon_name("system-reboot-symbolic")
+        img_reb.set_pixel_size(15)
+        btn_reb = Gtk.Button(child=img_reb, tooltip_text=tr("Перезагрузить ноутбук"))
+        btn_reb.add_css_class("flat")
         btn_reb.add_css_class("pwr-reb")
-        btn_reb.set_size_request(38, 38)
         btn_reb.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl reboot || sudo -n systemctl reboot || sudo -n reboot"]))
         pwr_box.append(btn_reb)
 
-        btn_hib = Gtk.Button(label="🌙", tooltip_text=tr("Спящий режим"))
+        img_hib = Gtk.Image.new_from_icon_name("weather-clear-night-symbolic")
+        img_hib.set_pixel_size(15)
+        btn_hib = Gtk.Button(child=img_hib, tooltip_text=tr("Спящий режим"))
+        btn_hib.add_css_class("flat")
         btn_hib.add_css_class("pwr-hib")
-        btn_hib.set_size_request(38, 38)
         btn_hib.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl suspend || sudo -n systemctl suspend"]))
         pwr_box.append(btn_hib)
 
