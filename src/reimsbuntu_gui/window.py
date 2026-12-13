@@ -896,6 +896,31 @@ class OverviewWindow(Adw.ApplicationWindow):
         disp_row.append(self._dd_displays)
         ctrl_box.append(disp_row)
 
+        snap_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        snap_hdr.set_margin_top(4)
+        snap_hdr.append(Gtk.Label(label="Snapshots (qcow2):" if en else "Снимки ВМ (qcow2):", xalign=0.0, hexpand=True))
+        self._btn_snap_save = Gtk.Button(label="+ Save" if en else "+ Снимок", tooltip_text=tr("Создать снимок состояния диска ВМ (когда ВМ остановлена)"))
+        self._btn_snap_save.add_css_class("flat")
+        self._btn_snap_save.connect("clicked", self._on_snap_save)
+        snap_hdr.append(self._btn_snap_save)
+        ctrl_box.append(snap_hdr)
+
+        snap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._snap_list = ["No snapshots" if en else "Нет снимков"]
+        self._dd_snap = Gtk.DropDown.new_from_strings(self._snap_list)
+        self._dd_snap.set_hexpand(True)
+        snap_row.append(self._dd_snap)
+
+        self._btn_snap_rest = Gtk.Button(label="↺", tooltip_text=tr("Откатить ВМ на выбранный снимок"))
+        self._btn_snap_rest.connect("clicked", self._on_snap_restore)
+        snap_row.append(self._btn_snap_rest)
+
+        self._btn_snap_del = Gtk.Button(label="✕", tooltip_text=tr("Удалить выбранный снимок"))
+        self._btn_snap_del.add_css_class("destructive-action")
+        self._btn_snap_del.connect("clicked", self._on_snap_delete)
+        snap_row.append(self._btn_snap_del)
+        ctrl_box.append(snap_row)
+
         usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
         btn_usb_ref = Gtk.Button(label="↻", tooltip_text=tr("Обновить список USB-устройств"))
@@ -1371,6 +1396,15 @@ class OverviewWindow(Adw.ApplicationWindow):
         chk_reims = getattr(self, "_reims_checking", False)
         ok_reims = getattr(self, "_reims_ready", True)
         self._dd_vm.set_sensitive((not running) and has_vms)
+        has_snaps = getattr(self, "_has_real_snaps", False)
+        if hasattr(self, "_btn_snap_save"):
+            self._btn_snap_save.set_sensitive((not running) and has_vms)
+        if hasattr(self, "_dd_snap"):
+            self._dd_snap.set_sensitive((not running) and has_vms and has_snaps)
+        if hasattr(self, "_btn_snap_rest"):
+            self._btn_snap_rest.set_sensitive((not running) and has_vms and has_snaps)
+        if hasattr(self, "_btn_snap_del"):
+            self._btn_snap_del.set_sensitive((not running) and has_vms and has_snaps)
         for w in (self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
             w.set_sensitive((not running) and has_vms)
         self._btn_vm_start.set_sensitive((not running) and (not busy_srv) and (not chk_reims) and ok_reims and has_vms)
@@ -2431,6 +2465,134 @@ class OverviewWindow(Adw.ApplicationWindow):
                 return self._vm_list[idx]
         return ""
 
+    def _qemu_img_bin(self) -> str:
+        import shutil
+        for cand in (
+            os.path.expanduser("~/.local/share/reims-ctl/qemu/current/bin/qemu-img"),
+            shutil.which("qemu-img"),
+            "/usr/bin/qemu-img",
+        ):
+            if cand and os.path.exists(cand):
+                return cand
+        return "qemu-img"
+
+    def _vm_qcow2_paths(self, vm: str) -> list:
+        vdir = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}")
+        res = []
+        for fn in ("disk.qcow2", "opencore.qcow2"):
+            fp = os.path.join(vdir, fn)
+            if os.path.isfile(fp):
+                res.append(fp)
+        return res
+
+    def _rebuild_snap_list(self) -> None:
+        if not hasattr(self, "_dd_snap"):
+            return
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        snaps = []
+        if vm:
+            disk_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/disk.qcow2")
+            if os.path.isfile(disk_p):
+                try:
+                    out = subprocess.check_output([self._qemu_img_bin(), "snapshot", "-l", disk_p], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", "ignore")
+                    for line in out.splitlines():
+                        m = re.match(r"^\s*\d+\s+(\S+)\s+\d", line)
+                        if m:
+                            snaps.append(m.group(1))
+                except Exception:
+                    pass
+        self._has_real_snaps = bool(snaps)
+        self._snap_list = snaps if snaps else ["No snapshots" if en else "Нет снимков"]
+        self._dd_snap.set_model(Gtk.StringList.new(self._snap_list))
+        self._dd_snap.set_selected(len(self._snap_list) - 1 if snaps else 0)
+
+    def _on_snap_save(self, _btn) -> None:
+        vm = self._selected_vm_name()
+        if not vm or getattr(self, "_was_vm_running", False):
+            return
+        import datetime
+        default_name = "snap_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        dlg = Adw.AlertDialog(
+            heading=tr("Создать снимок ВМ"),
+            body=tr(f"Снимок сохранит текущее состояние диска и OpenCore для «{vm}». Введите имя снимка (латиницей без пробелов):")
+        )
+        entry = Gtk.Entry(text=default_name)
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", tr("Отмена"))
+        dlg.add_response("save", tr("Создать"))
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+
+        def _on_resp(_d, resp):
+            if resp != "save":
+                return
+            sname = re.sub(r"[^A-Za-z0-9._-]", "_", entry.get_text().strip()) or default_name
+            self._toasts.add_toast(Adw.Toast(title=tr(f"Создание снимка {sname}..."), timeout=2))
+            def _worker():
+                qimg = self._qemu_img_bin()
+                ok = True
+                for fp in self._vm_qcow2_paths(vm):
+                    rc = subprocess.call([qimg, "snapshot", "-c", sname, fp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if rc != 0:
+                        ok = False
+                def _done():
+                    self._rebuild_snap_list()
+                    self._toasts.add_toast(Adw.Toast(title=tr(f"Снимок {sname} создан ✔") if ok else tr("Ошибка создания снимка"), timeout=3))
+                    return False
+                GLib.idle_add(_done)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+
+    def _on_snap_restore(self, _btn) -> None:
+        vm = self._selected_vm_name()
+        if not vm or not getattr(self, "_has_real_snaps", False) or getattr(self, "_was_vm_running", False):
+            return
+        sname = self._snap_list[self._dd_snap.get_selected()]
+        dlg = Adw.AlertDialog(
+            heading=tr("Откатить ВМ на снимок?"),
+            body=tr(f"Текущие изменения в «{vm}» после снимка «{sname}» будут потеряны. Продолжить?")
+        )
+        dlg.add_response("cancel", tr("Отмена"))
+        dlg.add_response("restore", tr("Откатить"))
+        dlg.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def _on_resp(_d, resp):
+            if resp != "restore":
+                return
+            def _worker():
+                qimg = self._qemu_img_bin()
+                ok = True
+                for fp in self._vm_qcow2_paths(vm):
+                    rc = subprocess.call([qimg, "snapshot", "-a", sname, fp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if rc != 0 and fp.endswith("disk.qcow2"):
+                        ok = False
+                def _done():
+                    self._toasts.add_toast(Adw.Toast(title=tr(f"Откат на {sname} выполнен ✔") if ok else tr("Ошибка отката снимка"), timeout=3))
+                    return False
+                GLib.idle_add(_done)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+
+    def _on_snap_delete(self, _btn) -> None:
+        vm = self._selected_vm_name()
+        if not vm or not getattr(self, "_has_real_snaps", False) or getattr(self, "_was_vm_running", False):
+            return
+        sname = self._snap_list[self._dd_snap.get_selected()]
+        def _worker():
+            qimg = self._qemu_img_bin()
+            for fp in self._vm_qcow2_paths(vm):
+                subprocess.call([qimg, "snapshot", "-d", sname, fp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            def _done():
+                self._rebuild_snap_list()
+                self._toasts.add_toast(Adw.Toast(title=tr(f"Снимок {sname} удалён"), timeout=2))
+                return False
+            GLib.idle_add(_done)
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _rebuild_usb_list(self) -> None:
         if not hasattr(self, "_usb_box"):
             return
@@ -2521,6 +2683,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         finally:
             self._sync_disp = False
         self._rebuild_usb_list()
+        self._rebuild_snap_list()
 
     def _on_vm_selected(self, _dd, _pspec) -> None:
         self._load_selected_vm_cfg()
