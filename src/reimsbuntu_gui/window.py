@@ -1156,6 +1156,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._toasts.add_toast(Adw.Toast(title=tr("Клиент Deskflow перезапущен в трей"), timeout=2))
 
     def _launch_reims_vm_with_deps(self, vm_name: str, gb: int) -> None:
+        self._on_vm_param_changed()
         rbin = self._reims_bin()
         start_cmd = f'(sleep 60 && nohup deskflow --minimized >/dev/null 2>&1 &) ; setsid {rbin} start {vm_name} >/tmp/reims-vm.log 2>&1 &'
         has_spice = subprocess.call(['bash', '-c', 'ldconfig -p | grep -q libspice-server.so.1']) == 0
@@ -1229,11 +1230,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         if hasattr(self, "_vm_install_box") and hasattr(self, "_vm_controls_box"):
             was_hidden = not self._vm_controls_box.get_visible()
             self._vm_install_box.set_visible(not reims_installed)
+            self._vm_install_box.set_can_target(not reims_installed)
             self._vm_controls_box.set_visible(reims_installed)
+            self._vm_controls_box.set_can_target(reims_installed)
             if reims_installed and was_hidden:
                 self._start_reims_doctor_check()
-            if not reims_installed:
-                return
+            if not reims_installed and hasattr(self, "_btn_reims_install"):
+                self._btn_reims_install.set_sensitive(True)
         if hasattr(self, "_tray_box"):
             self._tray_box.set_visible(False)
             child = self._tray_box.get_first_child()
@@ -2469,10 +2472,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         mem_s = self._ram_options[self._dd_ram.get_selected()]
         cpu_s = self._cpu_options[self._dd_cpu.get_selected()]
         res_s = self._res_options[self._dd_res.get_selected()]
-        gpu_arg = self._gpu_icds[self._dd_gpu.get_selected()][1]
+        gpu_arg = self._gpu_icds[self._dd_gpu.get_selected()][1] or "auto"
         fs_b = "true" if self._chk_fullscreen.get_active() else "false"
         au_b = "true" if self._chk_audio.get_active() else "false"
-        cap_b = "true" if (hasattr(self, "_chk_capture") and self._chk_capture.get_active()) else "false"
         cmd = [
             self._reims_bin(), "set", vm,
             "--memory", mem_s,
@@ -2481,7 +2483,6 @@ class OverviewWindow(Adw.ApplicationWindow):
             "--resolution", res_s,
             "--borderless", fs_b,
             "--audio", au_b,
-            "--capture", cap_b,
         ]
         if hasattr(self, "_dd_disk"):
             cmd.extend(["--disk-controller", self._disk_options[self._dd_disk.get_selected()]])
@@ -2489,26 +2490,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             cmd.extend(["--audio-backend", self._aud_options[self._dd_aud_drv.get_selected()]])
         if hasattr(self, "_dd_displays"):
             cmd.extend(["--displays", self._disp_options[self._dd_displays.get_selected()]])
-        subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            toml_p = os.path.expanduser(f"~/.local/share/reims-ctl/vms/{vm}/vm.toml")
-            if os.path.exists(toml_p):
-                mib = int(mem_s.rstrip("G")) * 1024
-                t_lines = open(toml_p, encoding="utf-8").read().splitlines()
-                new_lines = []
-                has_mem = False
-                for ln in t_lines:
-                    st = ln.strip()
-                    if st.startswith("memory_mib"):
-                        new_lines.append(f"memory_mib = {mib}")
-                        has_mem = True
-                    elif st.startswith("cpus"):
-                        new_lines.append(f"cpus = {int(cpu_s)}")
-                    else:
-                        new_lines.append(ln)
-                if not has_mem:
-                    new_lines.append(f"memory_mib = {mib}")
-                open(toml_p, "w", encoding="utf-8").write("\n".join(new_lines) + "\n")
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
         except Exception:
             pass
         if hasattr(self, "_vm_status"):
@@ -2517,9 +2500,12 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._refresh_side_ui()
 
     def _on_open_reims_updater(self, _btn) -> None:
+        if hasattr(self, "_toasts"):
+            self._toasts.add_toast(Adw.Toast(title=tr("⏳ Запуск установщика reims-ctl..."), timeout=2))
         def _run_and_recheck():
             try:
-                p = subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"])
+                subprocess.run(["pkill", "-9", "-f", "reimsbuntu-reims-updater"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                p = subprocess.Popen(["/usr/local/bin/reimsbuntu-reims-updater"], start_new_session=True)
                 p.wait()
             except Exception:
                 pass
