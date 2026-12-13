@@ -2590,34 +2590,50 @@ class OverviewWindow(Adw.ApplicationWindow):
         lbl_qt.set_halign(Gtk.Align.CENTER)
         left.append(lbl_qt)
 
-        btn_clean = Gtk.Button(label=tr("🧹 Очистить кэш"), tooltip_text=tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
+        def _make_tool_btn(icon_name: str, text_lbl: str, tip: str, hexp: bool = False) -> Gtk.Button:
+            b = Gtk.Button(tooltip_text=tip, hexpand=hexp)
+            bx = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+            bx.set_halign(Gtk.Align.START)
+            bx.set_margin_start(6)
+            ic = Gtk.Image.new_from_icon_name(icon_name)
+            ic.set_pixel_size(16)
+            ic.set_opacity(0.88)
+            lb = Gtk.Label(label=text_lbl, xalign=0.0)
+            bx.append(ic)
+            bx.append(lb)
+            b.set_child(bx)
+            return b
+
+        btn_clean = _make_tool_btn("edit-clear-all-symbolic", tr("Очистить кэш"), tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
         btn_clean.connect("clicked", self._on_clean_clicked)
         left.append(btn_clean)
 
         if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
-            btn_inst = Gtk.Button(label=tr("💿 Install OS"))
+            btn_inst = _make_tool_btn("drive-harddisk-symbolic", tr("Install OS"), tr("Установить Reimsbuntu на диск"))
             btn_inst.add_css_class("suggested-action")
             btn_inst.connect("clicked", lambda _b: subprocess.Popen(["sudo", "/usr/local/bin/reimsbuntu-installer"]))
             left.append(btn_inst)
 
-        btn_files = Gtk.Button(label="📁 Explorer", tooltip_text=tr("Открыть файловый менеджер (nautilus)"))
+        btn_files = _make_tool_btn("system-file-manager-symbolic", "Explorer", tr("Открыть файловый менеджер (nautilus)"))
         btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session nautilus >/dev/null 2>&1 & else setsid nautilus >/dev/null 2>&1 & fi"]))
         left.append(btn_files)
 
-        btn_netcenter = Gtk.Button(label=tr("📡 Центр подключений"), tooltip_text=tr("Управление Wi-Fi и Bluetooth"))
+        btn_netcenter = _make_tool_btn("network-wireless-symbolic", tr("Центр подключений"), tr("Управление Wi-Fi и Bluetooth"))
         btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
         left.append(btn_netcenter)
 
-        self._btn_devmgr = Gtk.Button(
-            label="🧩 Device Manager" if get_lang() == "en" else "🧩 Диспетчер устройств",
-            tooltip_text="Hardware controllers, PCI/USB & kernel drivers" if get_lang() == "en" else "Оборудование компьютера, PCI/USB и состояние драйверов"
+        self._btn_devmgr = _make_tool_btn(
+            "applications-system-symbolic",
+            "Device Manager" if get_lang() == "en" else "Диспетчер устройств",
+            "Hardware controllers, PCI/USB & kernel drivers" if get_lang() == "en" else "Оборудование компьютера, PCI/USB и состояние драйверов"
         )
         self._btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
         left.append(self._btn_devmgr)
 
-        self._btn_taskmgr = Gtk.Button(
-            label="📊 Task Manager" if get_lang() == "en" else "📊 Диспетчер задач",
-            tooltip_text=tr("Открыть диспетчер задач и ресурсов (Resources, без фоновой нагрузки)")
+        self._btn_taskmgr = _make_tool_btn(
+            "utilities-system-monitor-symbolic",
+            "Task Manager" if get_lang() == "en" else "Диспетчер задач",
+            tr("Открыть диспетчер задач и ресурсов (Resources, без фоновой нагрузки)")
         )
         self._btn_taskmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-taskmgr"]))
         left.append(self._btn_taskmgr)
@@ -2627,24 +2643,33 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.append(self._build_audio_panel())
 
         df_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self._btn_df_left = Gtk.Button(label="⇄ Deskflow", hexpand=True, tooltip_text=tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"))
+        self._btn_df_left = _make_tool_btn(
+            "network-transmit-receive-symbolic",
+            "Deskflow",
+            tr("Запустить / открыть Deskflow (общая мышь и клавиатура)"),
+            hexp=True
+        )
         if subprocess.call(["pgrep", "-f", "[d]eskflow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             self._btn_df_left.add_css_class("suggested-action")
         self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-deskflow-mgr"]))
         df_row.append(self._btn_df_left)
 
         self._btn_share_sq = Gtk.Button(
-            label="📂",
             tooltip_text="Open ~/MacOS-Share folder" if get_lang() == "en" else "Открыть папку ~/MacOS-Share"
         )
+        ic_sh = Gtk.Image.new_from_icon_name("folder-open-symbolic")
+        ic_sh.set_pixel_size(16)
+        self._btn_share_sq.set_child(ic_sh)
         self._btn_share_sq.set_size_request(38, 36)
         self._btn_share_sq.connect("clicked", self._on_open_share_dir)
         df_row.append(self._btn_share_sq)
 
         btn_share_help = Gtk.Button(
-            label="?",
             tooltip_text="How to share files with macOS" if get_lang() == "en" else "Инструкция: как обмениваться файлами с macOS"
         )
+        ic_hp = Gtk.Image.new_from_icon_name("dialog-question-symbolic")
+        ic_hp.set_pixel_size(15)
+        btn_share_help.set_child(ic_hp)
         btn_share_help.set_size_request(34, 36)
         btn_share_help.connect("clicked", self._on_share_help_clicked)
         df_row.append(btn_share_help)
@@ -2668,9 +2693,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         share_sw_row.append(self._sw_share)
         left.append(share_sw_row)
 
-        btn_restart_shell = Gtk.Button(
-            label=tr("⟳ Перезапустить оболочку"),
-            tooltip_text=tr("Перезапустить панель Reimsbuntu Shell и системный трей")
+        btn_restart_shell = _make_tool_btn(
+            "view-refresh-symbolic",
+            tr("Перезапустить оболочку"),
+            tr("Перезапустить панель Reimsbuntu Shell и системный трей")
         )
         btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui"]))
         left.append(btn_restart_shell)
