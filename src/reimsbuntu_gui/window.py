@@ -1746,10 +1746,22 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._sp_gpu_mclk = Gtk.SpinButton.new_with_range(0, caps.get("max_mclk", 7000), 100); self._sp_gpu_mclk.set_value(0)
         if caps["vendor"] == "intel" or (caps["vendor"] == "amd" and not caps.get("amd_mclk")): self._sp_gpu_mclk.set_sensitive(False)
         row_clocks.append(self._sp_gpu_mclk)
-        row_clocks.append(Gtk.Label(label="TDP (W):"))
+        if caps["pwr_lim"] is not None:
+            tdp_lbl = f"TDP ({caps['pwr_min']}–{caps['pwr_max']} W):"
+            tdp_tip = f"Supported hardware TDP range: {caps['pwr_min']}W .. {caps['pwr_max']}W" if en else f"Поддерживаемый аппаратный диапазон TDP: {caps['pwr_min']}–{caps['pwr_max']} Вт"
+        else:
+            tdp_lbl = "TDP (Locked):" if en else "TDP (Закрыт):"
+            tdp_tip = "Power limit is locked by laptop VBIOS/EC" if en else "Лимит TDP заблокирован в VBIOS/EC ноутбука"
+        lbl_tdp = Gtk.Label(label=tdp_lbl)
+        lbl_tdp.set_tooltip_text(tdp_tip)
+        row_clocks.append(lbl_tdp)
         self._sp_gpu_pwr = Gtk.SpinButton.new_with_range(caps["pwr_min"], caps["pwr_max"], 5)
-        if caps["pwr_lim"] is not None: self._sp_gpu_pwr.set_value(caps["pwr_lim"])
-        else: self._sp_gpu_pwr.set_value(min(caps["pwr_max"], 45)); self._sp_gpu_pwr.set_sensitive(False)
+        self._sp_gpu_pwr.set_tooltip_text(tdp_tip)
+        if caps["pwr_lim"] is not None:
+            self._sp_gpu_pwr.set_value(caps["pwr_lim"])
+        else:
+            self._sp_gpu_pwr.set_value(min(caps["pwr_max"], 45))
+            self._sp_gpu_pwr.set_sensitive(False)
         row_clocks.append(self._sp_gpu_pwr); inner.append(row_clocks)
 
         row_oc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
