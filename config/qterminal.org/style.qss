@@ -1,4 +1,14 @@
-QMainWindow, QWidget { background-color: #14151a; color: #e5e7eb; border: none; }
+* {
+    outline: none;
+    selection-background-color: #2f333f;
+    selection-color: #ffffff;
+}
+QMainWindow, QWidget, QWidget:focus, QAbstractScrollArea, QFrame, TermWidget {
+    background-color: #14151a;
+    color: #e5e7eb;
+    border: none;
+    outline: none;
+}
 QTabWidget::pane { border: none; background: #14151a; margin: 0px; padding: 0px; }
 QTabBar { background: #14151a; border: none; qproperty-drawBase: 0; }
 QTabBar::tab:only-one { width: 0px; height: 0px; margin: 0px; padding: 0px; border: none; }
