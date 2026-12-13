@@ -1,11 +1,11 @@
+## What's New in v1.3.0 (Ultra-Light VM-Ready Release)
+- **Out-of-the-Box macOS VM Engine & ~500 MB Idle Footprint**: Zero-daemon X11/Openbox + GTK4 architecture built on Linux `7.3.0-1007-oem` (`udmabuf`, KVM/VFIO, `reims-vgpu`) that keeps host overhead minimal and launches macOS virtual machines right under the hood.
+- **macOS Top Bar Active App Switcher & `Reimsbuntu-OLED` Theme**: Live active window indicator in the header with quick window controls (*Always on Top*, *Fullscreen*, *Minimize*, *Close*) paired with a flat dark Openbox theme (`Reimsbuntu-OLED`) and circular traffic-light buttons.
+- **Unified Glass Capsule Docks & Vector Icons**: Bottom-left power dock and bottom-right system tray redesigned into dark glass pills with monochrome Adwaita symbolic icons, battery percentage, and date/time; collapsible telemetry sections keep `1366×768` layouts clean.
+- **Shared Drop (`~/MacOS-Share`) & QCOW2 Snapshots**: Built-in HTTP file exchange server (`port 8899`) with a dedicated toggle switch and bilingual guide, alongside one-click VM disk snapshot save, rollback, and deletion.
+- **One-Click OpenCore Rebuild & VM Diagnostics**: Safe `Update OpenCore` action preserving Mac serials and UUID for iCloud, plus `.dmg`/`.img` installer mount/eject, live QEMU boot logs, and ZIP bug-report export.
+- **Pre-Flight Readiness Guard & Smart Installer**: Startup `reims-ctl doctor` check, host-calibrated RAPL TDP presets, dynamic GPU detection, custom Plymouth boot splash, and Wi-Fi `.nmconnection` migration during dual-boot installation.
 
-## What's New in v1.2.0 (Most Stable Release)
-- **Linux `7.3.0-1007-oem` Kernel & Latest NVIDIA (`620-open+`) Stack**: Native `udmabuf`, KVM/VFIO, and `reims-vgpu` Metal 3D acceleration out of the box; automatic detection and installation of the newest NVIDIA proprietary driver branch with `vm.max_map_count=2097152`.
-- **Pre-Flight VM Readiness Guard (`reims-ctl doctor`)**: Automatically runs `reims-ctl doctor` on Shell startup and locks `Start VM` with actionable diagnostics until QEMU and all hypervisor dependencies are installed.
-- **Smart Host-Calibrated TDP Presets & Live Service Status**: Automatically generates `Eco / Balanced / Performance` RAPL power limits on first boot and shows live progress while `throttled` and GPU services initialize.
-- **Dynamic GPU Detection (`TGPU`) & Smooth Window Switching**: Dynamically detects the user's actual GPU model with EN/RU localization; tray window switcher cycles grouped windows and lifts them above Chromium.
-- **Minimalist Plymouth Boot Splash & Zero-Flicker Failsafe Dock**: Custom dark `Reimsbuntu OS` boot splash (`quiet splash`) and a crash-debounced centered rollback dock that stays completely hidden during normal operation.
-- **Upgraded `Reimsbuntu OS Installer`**: Clean installer interface with seamless migration of saved Wi-Fi `.nmconnection` profiles from both `/etc` and `/run` NetworkManager stores (`0600` permissions) and dual-boot GRUB integration.
 
 <p align="center">
   <a href="https://github.com/m1xpkv/reimsbuntu">
@@ -34,20 +34,25 @@
   </a>
 </p>
 
-# Reimsbuntu (x86_64)
+# Reimsbuntu OS
 
-A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Libadwaita) with zero background overhead, hardware cooling and power limit (`TDP`) control, a corner `HUD` overlay, automatic driver detection, and built-in **Reims (macOS KVM/VFIO)** virtualization support.
+An ultra-lightweight, zero-background Linux operating system (**X11 / Openbox + GTK4 / Libadwaita**, ~500 MB idle RAM) engineered to run **macOS virtual machines right under the hood** via native **KVM / VFIO / `reims-vgpu`** acceleration—complete with real-time hardware cooling, `RAPL` power limit (`TDP`) control, a click-through corner `HUD` overlay, and automatic driver provisioning.
+
 
 ---
 
 ## Features
 
-- **Linux 7.3 OEM Kernel & Zero-Background Architecture:** Powered by the **Linux 7.3.0-1007-oem** kernel with native `/dev/kvm`, `udmabuf`, and `VFIO` support on an ultra-lightweight **X11 / Openbox + GTK4 / Libadwaita** stack (~500 MB idle RAM).
+- **Linux 7.3 OEM Kernel & Zero-Background Architecture:** Powered by the **Linux 7.3.0-1007-oem** kernel with native `/dev/kvm`, `udmabuf`, and `VFIO` support on an ultra-lightweight **X11 / Openbox + GTK4 / Libadwaita** stack (~500 MB idle RAM) built to launch macOS VMs right under the hood.
 - **Complete Reims (macOS KVM/VFIO) Control Center:** Hardware-aware VM recommendations (RAM, CPU cores, Vulkan GPU, native display resolution), live USB passthrough checkboxes (excluding mouse/Bluetooth), disk/audio/display controller selector, `Capture input` toggle with `evdev` hotkey daemon (`Ctrl+Alt+G`), and an integrated **Reims-ctl & vGPU Updater**.
-- **Seamless Input & Clipboard Sharing (Deskflow Manager):** Built-in GTK4 installer and GitHub release manager for **Deskflow**, with automatic update-popup suppression, bottom system tray integration, and live dark/light theme synchronization.
+- **VM Snapshots, OpenCore Updater & Built-In Diagnostics:** One-click `qcow2` snapshot save/restore/delete with disk footprint tracking, safe `Update OpenCore` bootloader regeneration (preserving Mac serials & UUID for iCloud), `.dmg`/`.img` installer mount/eject, live QEMU boot log viewer, and diagnostic ZIP bug-report export.
+- **Zero-Config File Exchange (`Shared Drop`) & Deskflow Manager:** Built-in HTTP file transfer bridge (`~/MacOS-Share` on port `8899`) for instant two-way file sharing with macOS Safari, alongside a GTK4 **Deskflow** manager for seamless mouse/keyboard/clipboard sharing across host and guest.
+- **macOS-Inspired OLED Shell & Window Theme (`Reimsbuntu-OLED`):** Live active application switcher in the top bar (*Always on Top*, *Fullscreen*, *Minimize*, *Close*), floating dark glass capsule docks with monochrome Adwaita vector icons, collapsible telemetry panels, and a minimalist flat dark Openbox theme with circular traffic-light controls.
 - **OTA Update Center with Instant Snapshot Rollback:** Bilingual (English / Russian) graphical Update Center (`reimsbuntu-update-ui`) with automatic pre-update snapshots, a one-click **Rollback** action, and an independent desktop failsafe dock.
-- **Hardware Power Limits (TDP), Cooling & On-Demand Utilities:** Universal Intel/AMD RAPL wattage telemetry, PL1/PL2 power limits, one-click `TURBOBOOST` and `TGPU` controls, corner HUD overlay, `Device Manager`, and on-demand GTK4 `Task Manager (Resources)` with zero background overhead.
+- **Hardware Power Limits (TDP), Cooling & On-Demand Utilities:** Universal Intel/AMD RAPL wattage telemetry, PL1/PL2 power limits, one-click `TURBOBOOST` and `TGPU` controls, direct X11 corner HUD overlay, `Device Manager`, and on-demand GTK4 `Task Manager (Resources)` with zero background overhead.
 - **Unified Connectivity, Display & Smart Installer:** Single Wi-Fi & Bluetooth Connection Center (`reimsbuntu-netcenter`), laptop/DDC-CI brightness + Redshift, ZRAM (`zstd` 100%), and a graphical Dual-Boot installer (`Reimsbuntu-Installer.py`).
+
+
 
 ## Screenshots
 
@@ -68,11 +73,11 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Updates (OTA)
 
-Reimsbuntu 1.2 Stable includes a built-in **Over-The-Air (OTA) Update Center** (`reimsbuntu-update-ui` + `reimsbuntu-updater`), eliminating the need to re-flash a USB drive after installation:
+Reimsbuntu 1.3.0 includes a built-in **Over-The-Air (OTA) Update Center** (`reimsbuntu-update-ui` + `reimsbuntu-updater`), eliminating the need to re-flash a USB drive after installation:
 
-* **Zero Background Overhead:** No update daemons run in the background. Update checks are triggered strictly on demand when you open the **Update Center** via the **`🔄`** button in the top bar of **Reimsbuntu Shell**.
-* **Live Progress & Changelog Preview:** Connects directly to GitHub (`m1xpkv/Reimsbuntu`), displays the latest updates and release notes, and downloads the update package with a real-time GTK4 progress bar.
-* **Safe Atomic Install & Flexible Restart:** Updates `/usr/lib/reimsbuntu/reimsbuntu_gui` and `/usr/local/bin`, updates `/etc/reimsbuntu-release`, and lets you choose between **Reboot Now** or **Reboot Later** (restarting only the desktop shell without interrupting your work).
+* **Zero Background Overhead:** No heavy update daemons run continuously in the background. Update checks are triggered strictly on shell startup or on demand when you click **`↻ Update`** in the top bar of **Reimsbuntu Shell**.
+* **Live Progress & Changelog Preview:** Connects directly to GitHub (`m1xpkv/Reimsbuntu`), displays the latest release notes and commit history, and downloads the update package with a real-time GTK4 progress bar.
+* **Safe Atomic Install, Theme Sync & Snapshot Rollback:** Atomically updates `/usr/lib/reimsbuntu/reimsbuntu_gui`, `/usr/local/bin`, and the `Reimsbuntu-OLED` window theme, creates a pre-update backup snapshot for one-click rollback, updates `/etc/reimsbuntu-release`, and lets you choose between **Reboot Now** or **Reboot Later** (restarting only the desktop shell without interrupting your running VM).
 
 ---
 
@@ -140,10 +145,13 @@ Tested on Gigabyte G5 GE (RTX 3050 Mobile. 16 RAM. Intel i5 12500H).
 
 ## Repository Structure
 
-* `src/reimsbuntu_gui/` — Source code for the Reimsbuntu Shell (GTK4 / Libadwaita).
-* `src/bin/` — System utilities (`reimsbuntu-session`, `reimsbuntu-update-ui`, `reimsbuntu-netcenter`, `reimsbuntu-devmgr`, `reimsbuntu-driver-prober`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `clean-system`).
-* `installer/` — Graphical OS installer (`Reimsbuntu-Installer.py`).
+* `src/reimsbuntu_gui/` — Source code for the **Reimsbuntu Shell** (`GTK4` / `Libadwaita`), including the macOS-inspired top bar, glass capsule docks, VM sidebar, and hardware telemetry panels.
+* `src/bin/` — System utilities (`reimsbuntu-session`, `reimsbuntu-shared-drop`, `reimsbuntu-update-ui`, `reimsbuntu-netcenter`, `reimsbuntu-devmgr`, `reimsbuntu-driver-prober`, `cpu-hud`, `reims-ctl`, `reimsvgpu`, `clean-system`).
+* `src/themes/Reimsbuntu-OLED/` — Custom flat dark **Openbox** window manager theme with circular macOS-style traffic-light controls.
+* `src/config/openbox/` — Default window manager configuration (`rc.xml`) and autostart rules.
+* `installer/` — Graphical Dual-Boot OS installer (`Reimsbuntu-Installer.py`).
 * `builder/` — Scripts for building the rootfs and packing the hybrid ISO (`01-build-rootfs.sh`, `02-inject-reimshub.sh`, `03-pack-iso.sh`).
+
 
 ---
 
