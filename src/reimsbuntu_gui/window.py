@@ -795,7 +795,9 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         vm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vm_row.append(Gtk.Label(label="VM:" if en else "ВМ:", xalign=0.0, hexpand=True))
-        self._vm_list = self._scan_reims_vms()
+        real_vms = self._scan_reims_vms()
+        self._has_real_vms = bool(real_vms)
+        self._vm_list = real_vms if real_vms else ["No VMs found" if en else "ВМ не найдены"]
         self._dd_vm = Gtk.DropDown.new_from_strings(self._vm_list)
         if "tahoe" in self._vm_list:
             self._dd_vm.set_selected(self._vm_list.index("tahoe"))
@@ -1333,24 +1335,51 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._was_vm_running = running
         self._is_vm_paused = paused
 
+        if hasattr(self, "_dd_vm"):
+            real_vms = self._scan_reims_vms()
+            has_vms_now = bool(real_vms)
+            disp_list = real_vms if has_vms_now else ["No VMs found" if get_lang() == "en" else "ВМ не найдены"]
+            if disp_list != getattr(self, "_vm_list", []) or has_vms_now != getattr(self, "_has_real_vms", False):
+                prev_vm = self._selected_vm_name()
+                self._has_real_vms = has_vms_now
+                self._vm_list = disp_list
+                self._sync_disp = True
+                self._dd_vm.set_model(Gtk.StringList.new(self._vm_list))
+                if has_vms_now and prev_vm in self._vm_list:
+                    self._dd_vm.set_selected(self._vm_list.index(prev_vm))
+                elif has_vms_now and "tahoe" in self._vm_list:
+                    self._dd_vm.set_selected(self._vm_list.index("tahoe"))
+                else:
+                    self._dd_vm.set_selected(0)
+                self._sync_disp = False
+                if has_vms_now:
+                    self._load_selected_vm_cfg()
+
+        has_vms = getattr(self, "_has_real_vms", False)
         try:
-            cur_vm = self._selected_vm_name() if hasattr(self, "_dd_vm") else "tahoe"
-            txt = open(os.path.expanduser(f"~/.local/share/reims-ctl/vms/{cur_vm}/vm.toml")).read()
-            m = re.search(r"^memory_mib\s*=\s*(\d+)", txt, re.M)
-            mem_gb = str(int(m.group(1)) // 1024) if m else self._ram_options[self._dd_ram.get_selected()].rstrip("G")
+            cur_vm = self._selected_vm_name()
+            if cur_vm:
+                txt = open(os.path.expanduser(f"~/.local/share/reims-ctl/vms/{cur_vm}/vm.toml")).read()
+                m = re.search(r"^memory_mib\s*=\s*(\d+)", txt, re.M)
+                mem_gb = str(int(m.group(1)) // 1024) if m else self._ram_options[self._dd_ram.get_selected()].rstrip("G")
+            else:
+                mem_gb = self._ram_options[self._dd_ram.get_selected()].rstrip("G") if hasattr(self, "_dd_ram") else "?"
         except Exception:
             mem_gb = self._ram_options[self._dd_ram.get_selected()].rstrip("G") if hasattr(self, "_dd_ram") else "?"
 
         busy_srv = getattr(self, "_services_updating", False)
         chk_reims = getattr(self, "_reims_checking", False)
         ok_reims = getattr(self, "_reims_ready", True)
-        for w in (self._dd_vm, self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
-            w.set_sensitive(not running)
-        self._btn_vm_start.set_sensitive((not running) and (not busy_srv) and (not chk_reims) and ok_reims)
+        self._dd_vm.set_sensitive((not running) and has_vms)
+        for w in (self._dd_ram, self._dd_cpu, self._dd_gpu, self._dd_res, self._chk_fullscreen, self._chk_audio):
+            w.set_sensitive((not running) and has_vms)
+        self._btn_vm_start.set_sensitive((not running) and (not busy_srv) and (not chk_reims) and ok_reims and has_vms)
         if chk_reims:
             self._btn_vm_start.set_tooltip_text(tr("Проверка компонентов reims-ctl..."))
         elif not ok_reims:
             self._btn_vm_start.set_tooltip_text(getattr(self, "_reims_missing_msg", "") or tr("Не все компоненты установлены — нажмите Update reims-ctl"))
+        elif not has_vms:
+            self._btn_vm_start.set_tooltip_text(tr("Сначала создайте ВМ через кнопку «reims-ctl» в верхней панели"))
         elif busy_srv:
             self._btn_vm_start.set_tooltip_text(tr("Запуск ВМ заблокирован: идёт обновление драйверов и служб"))
         else:
@@ -1366,6 +1395,12 @@ class OverviewWindow(Adw.ApplicationWindow):
                 "<span foreground='#ff9f0a'><b>⚠ Missing components! Run «Update reims-ctl»</b></span>"
                 if get_lang() == "en" else
                 "<span foreground='#ff9f0a'><b>⚠ Не все компоненты установлены! Нажмите «Update reims-ctl»</b></span>"
+            )
+        elif not has_vms:
+            self._vm_status.set_markup(
+                "<span foreground='#ff9f0a'><b>No VMs found — open «reims-ctl» in top bar</b></span>"
+                if get_lang() == "en" else
+                "<span foreground='#ff9f0a'><b>ВМ не найдены — нажмите «reims-ctl» вверху</b></span>"
             )
         else:
             self._vm_status.set_text((f"Status: Stopped ({mem_gb} GB)" if get_lang() == "en" else f"Статус: Стоп ({mem_gb} GB)"))
@@ -2354,8 +2389,7 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _scan_reims_vms(self) -> list:
         import glob
         vms_dir = os.path.expanduser("~/.local/share/reims-ctl/vms")
-        found = [os.path.basename(os.path.dirname(x)) for x in sorted(glob.glob(f"{vms_dir}/*/vm.toml"))]
-        return found or ["tahoe"]
+        return [os.path.basename(os.path.dirname(x)) for x in sorted(glob.glob(f"{vms_dir}/*/vm.toml"))]
 
     def _reims_bin(self) -> str:
         import shutil
@@ -2389,11 +2423,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         return icds
 
     def _selected_vm_name(self) -> str:
+        if not getattr(self, "_has_real_vms", False):
+            return ""
         if hasattr(self, "_dd_vm") and hasattr(self, "_vm_list"):
             idx = self._dd_vm.get_selected()
             if 0 <= idx < len(self._vm_list):
                 return self._vm_list[idx]
-        return "tahoe"
+        return ""
 
     def _rebuild_usb_list(self) -> None:
         if not hasattr(self, "_usb_box"):
@@ -2491,9 +2527,11 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._refresh_side_ui()
 
     def _on_vm_param_changed(self, *_args) -> None:
-        if getattr(self, "_sync_disp", False):
+        if getattr(self, "_sync_disp", False) or not getattr(self, "_has_real_vms", False):
             return
         vm = self._selected_vm_name()
+        if not vm:
+            return
         mem_s = self._ram_options[self._dd_ram.get_selected()]
         cpu_s = self._cpu_options[self._dd_cpu.get_selected()]
         res_s = self._res_options[self._dd_res.get_selected()]
