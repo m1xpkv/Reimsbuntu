@@ -88,10 +88,8 @@ command -v udiskie >/dev/null 2>&1 && udiskie --no-tray >/dev/null 2>&1 &
 /usr/local/bin/reimsbuntu-bg.py >/dev/null 2>&1 &
 
 if [ ! -f /etc/reimsbuntu/installed ]; then
-    while true; do
-        sudo -E /usr/local/bin/reimsbuntu-installer >>/tmp/reimsbuntu-installer.log 2>&1
-        sleep 1
-    done
+    sudo -E /usr/local/bin/reimsbuntu-installer >>/tmp/reimsbuntu-installer.log 2>&1
+    exec sleep infinity
 else
     while true; do
         /usr/bin/reimsbuntu-gui >>/tmp/reimsbuntu-gui.log 2>&1

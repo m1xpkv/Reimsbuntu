@@ -745,19 +745,46 @@ class OverviewWindow(Adw.ApplicationWindow):
         lbl_vm.set_halign(Gtk.Align.CENTER)
         side.append(lbl_vm)
 
+        # Карточка первичной установки (показывается только пока reims-ctl и QEMU не установлены)
+        self._vm_install_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self._vm_install_box.add_css_class("card")
+        self._vm_install_box.set_margin_top(12)
+        inst_in = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        inst_in.set_margin_top(16); inst_in.set_margin_bottom(16)
+        inst_in.set_margin_start(14); inst_in.set_margin_end(14)
+        lbl_inst_desc = Gtk.Label(
+            label="macOS virtualization engine (reims-ctl & QEMU) is not installed yet.\nClick below to download and set it up from the repository." if en else "Компоненты виртуализации macOS (reims-ctl и QEMU) ещё не установлены.\nНажмите кнопку ниже для загрузки и установки из репозитория.",
+            xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
+        )
+        lbl_inst_desc.add_css_class("dim-label")
+        inst_in.append(lbl_inst_desc)
+
+        self._btn_reims_install = Gtk.Button(label="⬇ Install reims-ctl" if en else "⬇ Установить reims-ctl")
+        self._btn_reims_install.add_css_class("suggested-action")
+        self._btn_reims_install.add_css_class("pill")
+        self._btn_reims_install.connect("clicked", self._on_open_reims_updater)
+        inst_in.append(self._btn_reims_install)
+        self._vm_install_box.append(inst_in)
+        side.append(self._vm_install_box)
+
+        # Основной контейнер всех контролов ВМ (скрыт до полной установки reims-ctl)
+        ctrl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._vm_controls_box = ctrl_box
+        side.append(ctrl_box)
+
         self._reims_checking = True
         self._reims_ready = False
         self._reims_missing_msg = ""
 
         self._vm_status = Gtk.Label(label="Checking reims-ctl components..." if en else "Проверка компонентов reims-ctl...", xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER)
         self._vm_status.add_css_class("dim-label")
-        side.append(self._vm_status)
+        ctrl_box.append(self._vm_status)
 
         self._btn_vm_start = Gtk.Button(label="▶ Start VM" if en else "▶ Запустить ВМ")
         self._btn_vm_start.add_css_class("suggested-action")
         self._btn_vm_start.set_sensitive(False)
         self._btn_vm_start.connect("clicked", self._on_vm_start_configured)
-        side.append(self._btn_vm_start)
+        ctrl_box.append(self._btn_vm_start)
 
         vm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vm_row.append(Gtk.Label(label="VM:" if en else "ВМ:", xalign=0.0, hexpand=True))
@@ -767,7 +794,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._dd_vm.set_selected(self._vm_list.index("tahoe"))
         self._dd_vm.connect("notify::selected", self._on_vm_selected)
         vm_row.append(self._dd_vm)
-        side.append(vm_row)
+        ctrl_box.append(vm_row)
 
         ram_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         ram_row.append(Gtk.Label(label="Memory:" if en else "Память:", xalign=0.0, hexpand=True))
@@ -779,7 +806,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_ram.set_selected(self._ram_options.index("13G"))
         self._dd_ram.connect("notify::selected", self._on_vm_param_changed)
         ram_row.append(self._dd_ram)
-        side.append(ram_row)
+        ctrl_box.append(ram_row)
 
         cpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         cpu_row.append(Gtk.Label(label="CPU cores:" if en else "Ядра CPU:", xalign=0.0, hexpand=True))
@@ -788,7 +815,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_cpu.set_selected(self._cpu_options.index("8"))
         self._dd_cpu.connect("notify::selected", self._on_vm_param_changed)
         cpu_row.append(self._dd_cpu)
-        side.append(cpu_row)
+        ctrl_box.append(cpu_row)
 
         gpu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         gpu_row.append(Gtk.Label(label="GPU:" if en else "Карта:", xalign=0.0, hexpand=True))
@@ -796,7 +823,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_gpu = Gtk.DropDown.new_from_strings([g[0] for g in self._gpu_icds])
         self._dd_gpu.connect("notify::selected", self._on_vm_param_changed)
         gpu_row.append(self._dd_gpu)
-        side.append(gpu_row)
+        ctrl_box.append(gpu_row)
 
         res_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         res_row.append(Gtk.Label(label="Screen:" if en else "Экран:", xalign=0.0, hexpand=True))
@@ -804,7 +831,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_res = Gtk.DropDown.new_from_strings(self._res_options)
         self._dd_res.connect("notify::selected", self._on_vm_param_changed)
         res_row.append(self._dd_res)
-        side.append(res_row)
+        ctrl_box.append(res_row)
 
         chk_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._chk_fullscreen = Gtk.CheckButton(label="Full-screen" if en else "Без рамок", active=True)
@@ -813,28 +840,28 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._chk_audio = Gtk.CheckButton(label="Audio" if en else "Звук", active=True)
         self._chk_audio.connect("toggled", self._on_vm_param_changed)
         chk_box.append(self._chk_audio)
-        side.append(chk_box)
+        ctrl_box.append(chk_box)
 
         self._chk_capture = Gtk.CheckButton(label="Capture input" if en else "Захват ввода", active=False, tooltip_text=tr("Захватывать курсор мыши и системные клавиши внутри окна ВМ"))
         self._chk_capture.connect("toggled", self._on_vm_param_changed)
-        side.append(self._chk_capture)
+        ctrl_box.append(self._chk_capture)
 
-        side.append(Gtk.Separator())
+        ctrl_box.append(Gtk.Separator())
 
         self._btn_tahoe_stop = Gtk.Button(label="■ Stop VM" if en else "■ Остановить")
         self._btn_tahoe_stop.connect("clicked", self._on_tahoe_stop)
-        side.append(self._btn_tahoe_stop)
+        ctrl_box.append(self._btn_tahoe_stop)
 
         self._btn_reims_upd = Gtk.Button(label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl")
         self._btn_reims_upd.connect("clicked", self._on_open_reims_updater)
-        side.append(self._btn_reims_upd)
+        ctrl_box.append(self._btn_reims_upd)
         self._start_reims_doctor_check()
 
-        side.append(Gtk.Separator())
+        ctrl_box.append(Gtk.Separator())
 
         drv_hdr = Gtk.Label(label="Drivers & Passthrough" if en else "Драйверы и проброс", xalign=0.0)
         drv_hdr.add_css_class("heading")
-        side.append(drv_hdr)
+        ctrl_box.append(drv_hdr)
 
         disk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disk_row.append(Gtk.Label(label="Disk:" if en else "Диск:", xalign=0.0, hexpand=True))
@@ -842,7 +869,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_disk = Gtk.DropDown.new_from_strings(self._disk_options)
         self._dd_disk.connect("notify::selected", self._on_vm_param_changed)
         disk_row.append(self._dd_disk)
-        side.append(disk_row)
+        ctrl_box.append(disk_row)
 
         aud_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         aud_row.append(Gtk.Label(label="Audio drv:" if en else "Аудио drv:", xalign=0.0, hexpand=True))
@@ -850,7 +877,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_aud_drv = Gtk.DropDown.new_from_strings(self._aud_options)
         self._dd_aud_drv.connect("notify::selected", self._on_vm_param_changed)
         aud_row.append(self._dd_aud_drv)
-        side.append(aud_row)
+        ctrl_box.append(aud_row)
 
         disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         disp_row.append(Gtk.Label(label="Displays:" if en else "Экраны:", xalign=0.0, hexpand=True))
@@ -858,7 +885,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._dd_displays = Gtk.DropDown.new_from_strings(self._disp_options)
         self._dd_displays.connect("notify::selected", self._on_vm_param_changed)
         disp_row.append(self._dd_displays)
-        side.append(disp_row)
+        ctrl_box.append(disp_row)
 
         usb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         usb_hdr_row.append(Gtk.Label(label="USB Devices (excl. BT/Mouse):" if en else "USB (без BT и мыши):", xalign=0.0, hexpand=True))
@@ -866,10 +893,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_usb_ref.add_css_class("flat")
         btn_usb_ref.connect("clicked", lambda _b: self._rebuild_usb_list())
         usb_hdr_row.append(btn_usb_ref)
-        side.append(usb_hdr_row)
+        ctrl_box.append(usb_hdr_row)
 
         self._usb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        side.append(self._usb_box)
+        ctrl_box.append(self._usb_box)
 
         self._is_vm_paused = False
         self._was_vm_running = False
@@ -1198,6 +1225,15 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._lbl_sys_clock.set_text(bat_s)
 
         running, paused = bool(st), ("T" in st)
+        reims_installed = self._is_reims_installed()
+        if hasattr(self, "_vm_install_box") and hasattr(self, "_vm_controls_box"):
+            was_hidden = not self._vm_controls_box.get_visible()
+            self._vm_install_box.set_visible(not reims_installed)
+            self._vm_controls_box.set_visible(reims_installed)
+            if reims_installed and was_hidden:
+                self._start_reims_doctor_check()
+            if not reims_installed:
+                return
         if hasattr(self, "_tray_box"):
             self._tray_box.set_visible(False)
             child = self._tray_box.get_first_child()
@@ -2489,6 +2525,12 @@ class OverviewWindow(Adw.ApplicationWindow):
                 pass
             GLib.idle_add(self._start_reims_doctor_check)
         threading.Thread(target=_run_and_recheck, daemon=True).start()
+
+    def _is_reims_installed(self) -> bool:
+        rc = shutil.which("reims-ctl") or ("/usr/local/bin/reims-ctl" if os.path.isfile("/usr/local/bin/reims-ctl") else None)
+        qemu_p = os.path.expanduser("~/.local/share/reims-ctl/qemu/current/bin/qemu-system-x86_64")
+        has_qemu = os.path.isfile(qemu_p) or (shutil.which("qemu-system-x86_64") is not None)
+        return bool(rc and has_qemu)
 
     def _start_reims_doctor_check(self) -> None:
         self._reims_checking = True

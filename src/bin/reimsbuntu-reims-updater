@@ -265,19 +265,22 @@ class ReimsCtlUpdaterWin(Adw.ApplicationWindow):
 
     def _on_action_clicked(self, _btn):
         rc = find_reims_ctl()
-        repo_url = "https://github.com"
+        repo_url = "https://github.com/steelbrain/reims-vgpu"
         target_dir = os.path.expanduser("~/reims-vgpu")
-        rec_file = os.path.expanduser("~/.local/share/reims-ctl/install-record.json")
 
-        # Авто-исправление пути checkout в install-record.json под текущего пользователя ($HOME)
-        if os.path.isfile(rec_file):
-            try:
-                rtxt = open(rec_file, encoding="utf-8").read()
-                ntxt = re.sub(r"/home/[^"/]+/reims-vgpu", target_dir, rtxt)
-                if ntxt != rtxt:
-                    open(rec_file, "w", encoding="utf-8").write(ntxt)
-            except Exception:
-                pass
+        for cfg_d in ("~/.local/share/reims-ctl", "~/.config/reims-ctl"):
+            d_exp = os.path.expanduser(cfg_d)
+            if os.path.isdir(d_exp):
+                for fn in os.listdir(d_exp):
+                    fp = os.path.join(d_exp, fn)
+                    if os.path.isfile(fp):
+                        try:
+                            s = open(fp, encoding="utf-8").read()
+                            ns = re.sub(r"/home/[^\"/]+/reims-vgpu", target_dir, s)
+                            if ns != s:
+                                open(fp, "w", encoding="utf-8").write(ns)
+                        except Exception:
+                            pass
 
         if self._needs_setup:
             chk_dir = find_checkout_dir()

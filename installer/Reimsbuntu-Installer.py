@@ -1041,5 +1041,11 @@ class InstallerApp(Adw.Application):
         ReimsbuntuInstaller(self).present()
 
 if __name__ == "__main__":
+    import fcntl
+    _lk = open("/tmp/reimsbuntu-installer.lock", "w")
+    try:
+        fcntl.flock(_lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except IOError:
+        sys.exit(0)
     subprocess.call(["bash", "-c", "H=$(hostname 2>/dev/null || echo reimsbuntu); grep -qw \"$H\" /etc/hosts 2>/dev/null || printf '127.0.1.1\t%s\n' \"$H\" | sudo -n tee -a /etc/hosts >/dev/null 2>&1 || true"])
     InstallerApp().run()

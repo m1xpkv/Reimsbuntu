@@ -4,7 +4,7 @@ set -e
 WORK_DIR="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-OS-Builder/work"
 ROOTFS="$WORK_DIR/rootfs"
 ISO_DIR="$WORK_DIR/iso"
-OUT_ISO="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-1.1-beta-x86_64.iso"
+OUT_ISO="/home/m1xpkv/Reimsbuntu-Project/Reimsbuntu-1.2.0-x86_64.iso"
 
 echo "=== [1/4] Preparing ISO staging directory & extracting Kernel/Initrd ==="
 sudo rm -rf "$ISO_DIR"
@@ -22,16 +22,16 @@ sudo mksquashfs "$ROOTFS" "$ISO_DIR/live/filesystem.squashfs" \
 
 echo "=== [3/4] Creating GRUB UEFI & BIOS bootloaders ==="
 cat << 'GRUBEOF' > "$ISO_DIR/boot/grub/grub.cfg"
-search --no-floppy --set=root --label REIMS_1_1
+search --no-floppy --set=root --label REIMSBUNTU_1_2
 set default=0
 set timeout=5
 
-menuentry "Reimsbuntu 1.1-beta (Boot to Reimsbuntu Shell)" {
-    linux /live/vmlinuz boot=live components fsck.mode=skip casper-md5check.skip systemd.show_status=1 loglevel=3 nvidia.NVreg_PreserveVideoMemoryAllocations=0
+menuentry "Reimsbuntu OS (Boot to Reimsbuntu Shell)" {
+    linux /live/vmlinuz boot=live components fsck.mode=skip casper-md5check.skip quiet splash plymouth.enable=1 loglevel=3 vt.global_cursor_default=0 nvidia.NVreg_PreserveVideoMemoryAllocations=0
     initrd /live/initrd
 }
 
-menuentry "Reimsbuntu 1.1-beta (Safe Graphics / nomodeset)" {
+menuentry "Reimsbuntu OS (Safe Graphics / nomodeset)" {
     linux /live/vmlinuz boot=live components nomodeset quiet splash
     initrd /live/initrd
 }
@@ -54,7 +54,7 @@ echo "=== [4/4] Building hybrid bootable ISO image ==="
 xorriso -as mkisofs \
     -iso-level 3 \
     -full-iso9660-filenames \
-    -volid "REIMS_1_1" \
+    -volid "REIMSBUNTU_1_2" \
     -eltorito-alt-boot \
     -e boot/grub/efiboot.img \
     -no-emul-boot \
@@ -63,4 +63,4 @@ xorriso -as mkisofs \
     "$ISO_DIR"
 
 ls -lh "$OUT_ISO"
-echo "DONE: Bootable Reimsbuntu 1.1-beta ISO created at $OUT_ISO"
+echo "DONE: Bootable Reimsbuntu OS ISO created at $OUT_ISO"

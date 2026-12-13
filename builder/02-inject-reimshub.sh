@@ -67,7 +67,7 @@ sudo cp -a /usr/local/bin/cpu-hud "$ROOTFS/usr/local/bin/" 2>/dev/null || true
 sudo cp -a /usr/local/bin/tdp-* "$ROOTFS/usr/local/bin/" 2>/dev/null || true
 sudo cp -f /usr/local/bin/remisbuntu-bg.py "$ROOTFS/usr/local/bin/reimsbuntu-bg.py" 2>/dev/null || true
 
-for bin in reims-ctl reims-vgpu; do
+for bin in ; do
     BIN_PATH=$(which "$bin" 2>/dev/null || find /home/maxpkv /usr/local /opt -name "$bin" -type f 2>/dev/null | head -n 1)
     if [ -n "$BIN_PATH" ] && [ -f "$BIN_PATH" ]; then
         sudo cp -a "$BIN_PATH" "$ROOTFS/usr/local/bin/$bin"
