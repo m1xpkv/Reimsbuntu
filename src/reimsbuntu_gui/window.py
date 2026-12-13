@@ -127,7 +127,14 @@ class OverviewWindow(Adw.ApplicationWindow):
         left_p.set_size_request(290, -1)
         left_p.set_hexpand(False)
 
-        side_p = self._build_side_panel()
+        side_inner = self._build_side_panel()
+        side_inner.set_margin_bottom(48)
+        side_p = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            child=side_inner,
+            vexpand=True
+        )
         side_p.set_size_request(315, -1)
         side_p.set_hexpand(False)
 
