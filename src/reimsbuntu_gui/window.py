@@ -122,7 +122,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         left_p.set_hexpand(False)
 
         side_inner = self._build_side_panel()
-        side_inner.set_margin_bottom(48)
+        side_inner.set_margin_bottom(76)
         side_p = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
             vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
@@ -1011,6 +1011,47 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._usb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         ctrl_box.append(self._usb_box)
+
+        ctrl_box.append(Gtk.Separator())
+
+        diag_hdr = Gtk.Label(label="Installer & Diagnostics" if en else "Образ и диагностика", xalign=0.0)
+        diag_hdr.add_css_class("heading")
+        ctrl_box.append(diag_hdr)
+
+        inst_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        inst_row.append(Gtk.Label(label="Installer:" if en else "Образ:", xalign=0.0, hexpand=True))
+        self._btn_vm_insert = Gtk.Button(
+            label="💿 Mount" if en else "💿 Вставить",
+            tooltip_text="Attach macOS .dmg/.img installer for next boot (reims-ctl insert)" if en else "Подключить установочный образ .dmg/.img к ВМ"
+        )
+        self._btn_vm_insert.connect("clicked", self._on_vm_insert_installer)
+        inst_row.append(self._btn_vm_insert)
+
+        self._btn_vm_eject = Gtk.Button(
+            label="⏏ Eject" if en else "⏏ Извлечь",
+            tooltip_text="Detach installer image from VM (reims-ctl eject)" if en else "Отключить установочный образ от ВМ"
+        )
+        self._btn_vm_eject.connect("clicked", self._on_vm_eject_installer)
+        inst_row.append(self._btn_vm_eject)
+        ctrl_box.append(inst_row)
+
+        tools_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._btn_vm_logs = Gtk.Button(
+            label="📄 VM Logs" if en else "📄 Логи ВМ",
+            hexpand=True,
+            tooltip_text="View QEMU & serial boot logs (reims-ctl logs)" if en else "Посмотреть логи QEMU и загрузки ВМ"
+        )
+        self._btn_vm_logs.connect("clicked", self._on_vm_show_logs)
+        tools_row.append(self._btn_vm_logs)
+
+        self._btn_vm_report = Gtk.Button(
+            label="📦 Bug Report" if en else "📦 Отчёт",
+            hexpand=True,
+            tooltip_text="Export VM logs, settings & host info ZIP to Downloads (reims-ctl report)" if en else "Сохранить ZIP-архив с логами и настройками ВМ в Загрузки"
+        )
+        self._btn_vm_report.connect("clicked", self._on_vm_export_report)
+        tools_row.append(self._btn_vm_report)
+        ctrl_box.append(tools_row)
 
         self._is_vm_paused = False
         self._was_vm_running = False
@@ -2785,6 +2826,119 @@ class OverviewWindow(Adw.ApplicationWindow):
             def _done():
                 self._rebuild_snap_list()
                 self._toasts.add_toast(Adw.Toast(title=tr(f"Снимок {sname} удалён"), timeout=2))
+                return False
+            GLib.idle_add(_done)
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_vm_insert_installer(self, _btn) -> None:
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        if not vm:
+            return
+        fd = Gtk.FileDialog(title="Select macOS installer (.dmg / .img)" if en else "Выберите установочный образ macOS (.dmg / .img)")
+        flt = Gtk.FileFilter()
+        flt.set_name("Disk Images (*.dmg, *.img, *.iso)")
+        for pat in ("*.dmg", "*.DMG", "*.img", "*.IMG", "*.iso", "*.ISO"):
+            flt.add_pattern(pat)
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        fd.set_filters(store)
+
+        def _on_chosen(dialog, res):
+            try:
+                f = dialog.open_finish(res)
+                if not f:
+                    return
+                path = f.get_path()
+                if not path:
+                    return
+                self._toasts.add_toast(Adw.Toast(
+                    title=f"Attaching {os.path.basename(path)}..." if en else f"Подключение {os.path.basename(path)}...",
+                    timeout=3
+                ))
+                def _worker():
+                    rc = subprocess.call([self._reims_bin(), "insert", vm, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    def _done():
+                        self._toasts.add_toast(Adw.Toast(
+                            title=(f"Installer attached to {vm} ✔" if rc == 0 else "Failed to attach installer")
+                            if en else
+                            (f"Образ подключён к {vm} ✔" if rc == 0 else "Ошибка подключения образа"),
+                            timeout=3
+                        ))
+                        return False
+                    GLib.idle_add(_done)
+                threading.Thread(target=_worker, daemon=True).start()
+            except Exception:
+                pass
+
+        fd.open(self, None, _on_chosen)
+
+    def _on_vm_eject_installer(self, _btn) -> None:
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        if not vm:
+            return
+        def _worker():
+            rc = subprocess.call([self._reims_bin(), "eject", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            def _done():
+                self._toasts.add_toast(Adw.Toast(
+                    title=(f"Installer ejected from {vm} ✔" if rc == 0 else "No installer attached or eject failed")
+                    if en else
+                    (f"Образ извлечён из {vm} ✔" if rc == 0 else "Образ не был подключён или ошибка извлечения"),
+                    timeout=3
+                ))
+                return False
+            GLib.idle_add(_done)
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_vm_show_logs(self, _btn) -> None:
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        if not vm:
+            return
+        try:
+            out = subprocess.check_output([self._reims_bin(), "logs", vm], stderr=subprocess.STDOUT, timeout=4).decode("utf-8", "ignore")
+        except Exception as e:
+            out = str(e)
+        lines = out.splitlines()[-120:]
+        body_txt = "\n".join(lines) if lines else ("No logs available yet." if en else "Логи пока пусты.")
+
+        win_log = Adw.Window(title=f"QEMU Logs — {vm}", default_width=760, default_height=480, transient_for=self)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        hb = Adw.HeaderBar()
+        box.append(hb)
+
+        tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.get_buffer().set_text(body_txt)
+        tv.set_margin_top(10)
+        tv.set_margin_bottom(10)
+        tv.set_margin_start(12)
+        tv.set_margin_end(12)
+        sc = Gtk.ScrolledWindow(child=tv, vexpand=True, hexpand=True)
+        box.append(sc)
+        win_log.set_content(box)
+        win_log.present()
+
+    def _on_vm_export_report(self, _btn) -> None:
+        en = get_lang() == "en"
+        vm = self._selected_vm_name()
+        if not vm:
+            return
+        self._btn_vm_report.set_sensitive(False)
+        self._toasts.add_toast(Adw.Toast(
+            title=f"Building bug report for {vm}..." if en else f"Сборка отчёта для {vm}...",
+            timeout=2
+        ))
+        def _worker():
+            rc = subprocess.call([self._reims_bin(), "report", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            def _done():
+                self._btn_vm_report.set_sensitive(True)
+                self._toasts.add_toast(Adw.Toast(
+                    title=("Bug report ZIP saved to ~/Downloads ✔" if rc == 0 else "Failed to export report")
+                    if en else
+                    ("ZIP-отчёт сохранён в ~/Downloads ✔" if rc == 0 else "Ошибка сборки отчёта"),
+                    timeout=4
+                ))
                 return False
             GLib.idle_add(_done)
         threading.Thread(target=_worker, daemon=True).start()
