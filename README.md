@@ -51,9 +51,13 @@ A minimalist, ultra-fast Linux-based operating system (X11 / Openbox + GTK4 / Li
 
 ## Screenshots
 
-| Reimsbuntu Shell & Corner HUD | 
+| Reimsbuntu Shell | 
 | :---: |
-| ![Reimsbuntu Shell & Corner HUD](docs/screenshots/desktop-hud.png) | 
+| ![Reimsbuntu Shel](docs/screenshots/Reimsbuntu-Shell.png) |
+
+| Started VM & Corner HUD | 
+| :---: |
+| ![Started VM & Corner HU](docs/screenshots/desktop-hud.png) | 
 
 | Smart GUI Installer |
 | :---: |
