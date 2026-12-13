@@ -2164,23 +2164,12 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_df_left.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-deskflow-mgr"]))
         df_row.append(self._btn_df_left)
 
-        share_active = subprocess.call(["pgrep", "-f", "reimsbuntu-shared-drop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
         self._btn_share_sq = Gtk.Button(
             label="📂",
-            tooltip_text=(
-                "Shared Drop (~/MacOS-Share): Active — open http://10.0.2.2:8899 in macOS Safari (click to stop)"
-                if get_lang() == "en" else
-                "Shared Drop (~/MacOS-Share): активен — в Safari на Mac откройте http://10.0.2.2:8899 (нажать чтобы выключить)"
-            ) if share_active else (
-                "Shared Drop (~/MacOS-Share): Start file sharing with macOS (http://10.0.2.2:8899)"
-                if get_lang() == "en" else
-                "Shared Drop (~/MacOS-Share): включить обмен файлами с macOS (http://10.0.2.2:8899)"
-            )
+            tooltip_text="Open ~/MacOS-Share folder" if get_lang() == "en" else "Открыть папку ~/MacOS-Share"
         )
         self._btn_share_sq.set_size_request(38, 36)
-        if share_active:
-            self._btn_share_sq.add_css_class("suggested-action")
-        self._btn_share_sq.connect("clicked", self._on_share_sq_clicked)
+        self._btn_share_sq.connect("clicked", self._on_open_share_dir)
         df_row.append(self._btn_share_sq)
 
         btn_share_help = Gtk.Button(
@@ -2191,6 +2180,24 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_share_help.connect("clicked", self._on_share_help_clicked)
         df_row.append(btn_share_help)
         left.append(df_row)
+
+        share_sw_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        share_sw_row.set_margin_start(4)
+        share_sw_row.set_margin_end(4)
+        lbl_sh = Gtk.Label(
+            label="Shared Drop (macOS)" if get_lang() == "en" else "Shared Drop (обмен с Mac)",
+            xalign=0.0, hexpand=True,
+            tooltip_text="HTTP file server on port 8899 (http://10.0.2.2:8899)" if get_lang() == "en" else "HTTP-сервер обмена файлами на порту 8899 (http://10.0.2.2:8899)"
+        )
+        share_sw_row.append(lbl_sh)
+
+        share_active = subprocess.call(["pgrep", "-f", "reimsbuntu-shared-drop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        self._sw_share = Gtk.Switch()
+        self._sw_share.set_active(share_active)
+        self._sw_share.set_valign(Gtk.Align.CENTER)
+        self._sw_share.connect("state-set", self._on_share_toggled)
+        share_sw_row.append(self._sw_share)
+        left.append(share_sw_row)
 
         btn_restart_shell = Gtk.Button(
             label=tr("⟳ Перезапустить оболочку"),
@@ -2498,16 +2505,16 @@ class OverviewWindow(Adw.ApplicationWindow):
         en = get_lang() == "en"
         nl = chr(10)
         body_en = (
-            "1. Click the «📂» button next to Deskflow — it highlights in blue when the file server is active." + nl + nl +
-            "2. Put any files you want to transfer into ~/MacOS-Share." + nl + nl +
+            "1. Turn on the «Shared Drop (macOS)» switch below Deskflow." + nl + nl +
+            "2. Click «📂» to open ~/MacOS-Share and place any files you want to send to macOS." + nl + nl +
             "3. In macOS Safari, open:" + nl +
             "   http://10.0.2.2:8899" + nl + nl +
             "• Download to Mac: click a file name in the list." + nl +
             "• Upload from Mac to Linux: click «Choose File» -> «Upload to Linux»."
         )
         body_ru = (
-            "1. Нажмите кнопку «📂» рядом с Deskflow — она подсветится синим, когда сервер обмена активен." + nl + nl +
-            "2. Положите нужные файлы в папку ~/MacOS-Share." + nl + nl +
+            "1. Включите тумблер «Shared Drop (обмен с Mac)» под кнопкой Deskflow." + nl + nl +
+            "2. Нажмите «📂», чтобы открыть папку ~/MacOS-Share и положить нужные файлы." + nl + nl +
             "3. В Safari внутри macOS откройте:" + nl +
             "   http://10.0.2.2:8899" + nl + nl +
             "• Скачать на Mac: нажмите на имя файла в списке." + nl +
@@ -2517,15 +2524,12 @@ class OverviewWindow(Adw.ApplicationWindow):
             heading="Shared Drop — macOS File Sharing" if en else "Shared Drop — обмен файлами с macOS",
             body=body_en if en else body_ru
         )
-        dlg.add_response("folder", "📂 Open Folder" if en else "📂 Открыть папку")
         dlg.add_response("copy", "📋 Copy URL" if en else "📋 Копировать адрес")
         dlg.add_response("close", "Close" if en else "Закрыть")
         dlg.set_response_appearance("close", Adw.ResponseAppearance.SUGGESTED)
 
         def _on_resp(_d, resp):
-            if resp == "folder":
-                self._on_open_share_dir(None)
-            elif resp == "copy":
+            if resp == "copy":
                 try:
                     Gdk.Display.get_default().get_clipboard().set("http://10.0.2.2:8899")
                     self._toasts.add_toast(Adw.Toast(
@@ -2538,30 +2542,11 @@ class OverviewWindow(Adw.ApplicationWindow):
         dlg.connect("response", _on_resp)
         dlg.present(self)
 
-    def _on_share_sq_clicked(self, _btn) -> None:
-        en = get_lang() == "en"
-        active = subprocess.call(["pgrep", "-f", "reimsbuntu-shared-drop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
-        new_state = not active
-        self._on_share_toggled(None, new_state)
-        if new_state:
-            self._btn_share_sq.add_css_class("suggested-action")
-            self._btn_share_sq.set_tooltip_text(
-                "Shared Drop (~/MacOS-Share): Active — open http://10.0.2.2:8899 in macOS Safari (click to stop)"
-                if en else
-                "Shared Drop (~/MacOS-Share): активен — в Safari на Mac откройте http://10.0.2.2:8899 (нажать чтобы выключить)"
-            )
-        else:
-            self._btn_share_sq.remove_css_class("suggested-action")
-            self._btn_share_sq.set_tooltip_text(
-                "Shared Drop (~/MacOS-Share): Start file sharing with macOS (http://10.0.2.2:8899)"
-                if en else
-                "Shared Drop (~/MacOS-Share): включить обмен файлами с macOS (http://10.0.2.2:8899)"
-            )
-
     def _on_open_share_dir(self, _btn) -> None:
         sdir = os.path.expanduser("~/MacOS-Share")
         os.makedirs(sdir, exist_ok=True)
-        subprocess.Popen(["bash", "-c", f'setsid xdg-open "{sdir}" >/dev/null 2>&1 &'], start_new_session=True)
+        cmd = f'for fm in nautilus thunar pcmanfm nemo dolphin xdg-open; do command -v $fm >/dev/null 2>&1 && nohup $fm "{sdir}" >/dev/null 2>&1 & break; done'
+        subprocess.Popen(["bash", "-c", cmd], start_new_session=True)
 
     def _on_share_toggled(self, _sw, state: bool) -> bool:
         en = get_lang() == "en"
