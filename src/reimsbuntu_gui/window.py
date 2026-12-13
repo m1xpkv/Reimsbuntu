@@ -94,7 +94,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         content.set_margin_top(20)
-        content.set_margin_bottom(20)
+        content.set_margin_bottom(64)
         content.set_margin_start(20)
         content.set_margin_end(20)
         content.append(self._build_banner(model))
