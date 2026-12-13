@@ -107,15 +107,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         ts_section_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ts_box = self._build_ts_box()
         ts_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        ts_spacer = Gtk.Box(hexpand=True)
         self._ts_paused = False
-        self._btn_ts_pause = Gtk.Button(label=tr("⏸ Пауза"))
-        self._btn_ts_pause.set_valign(Gtk.Align.CENTER)
-        self._btn_ts_pause.connect("clicked", self._on_ts_pause_toggle)
-        ts_btn = self._make_collapsible_header("cpu_telemetry", tr("CPU Telemetry"), ts_box, [self._btn_ts_pause])
+        ts_btn = self._make_collapsible_header("cpu_telemetry", tr("CPU Telemetry"), ts_box)
         ts_hdr.append(ts_btn)
-        ts_hdr.append(ts_spacer)
-        ts_hdr.append(self._btn_ts_pause)
         ts_section_box.append(ts_hdr)
         ts_section_box.append(ts_box)
         content.append(ts_section_box)
@@ -3273,14 +3267,10 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._hero_paused = False
         self._last_hero_telemetry = None
-        self._btn_hero_pause = Gtk.Button(label=tr("⏸ Пауза"))
-        self._btn_hero_pause.set_valign(Gtk.Align.CENTER)
-        self._btn_hero_pause.connect("clicked", self._on_hero_pause_toggle)
 
         pill_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self._pill.set_hexpand(True)
         pill_row.append(self._pill)
-        pill_row.append(self._btn_hero_pause)
 
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                        valign=Gtk.Align.CENTER, hexpand=True)
