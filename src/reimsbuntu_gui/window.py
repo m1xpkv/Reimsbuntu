@@ -785,6 +785,13 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._btn_vm_start.set_sensitive(False)
         self._btn_vm_start.connect("clicked", self._on_vm_start_configured)
         ctrl_box.append(self._btn_vm_start)
+        lbl_top_hint = Gtk.Label(
+            label="Check reims-ctl in top bar first" if en else "Сначала проверьте reims-ctl в верхней панели",
+            xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER
+        )
+        lbl_top_hint.add_css_class("dim-label")
+        lbl_top_hint.add_css_class("caption")
+        ctrl_box.append(lbl_top_hint)
 
         vm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vm_row.append(Gtk.Label(label="VM:" if en else "ВМ:", xalign=0.0, hexpand=True))
