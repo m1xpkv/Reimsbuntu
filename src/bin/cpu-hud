@@ -293,7 +293,7 @@ def on_realize(widget):
 
 win.connect("draw", on_draw)
 win.connect("realize", on_realize)
-win.move(8, 18)
+win.move(8, 48)
 
 label = Gtk.Label()
 label.set_xalign(0.0)
@@ -560,16 +560,29 @@ def update():
         _, w_nat = label.get_preferred_width()
         _, h_nat = label.get_preferred_height()
         if pos == "tr":
-            bx, by = max(8, sw - w_nat - 12), 18
+            bx, by = max(8, sw - w_nat - 12), 48
         elif pos == "bl":
             bx, by = 8, max(18, sh - h_nat - 36)
         elif pos == "br":
             bx, by = max(8, sw - w_nat - 12), max(18, sh - h_nat - 36)
         else:
-            bx, by = 8, 18
-        win.move(max(0, bx + ox), max(0, by + oy))
-
+            bx, by = 8, 48
+        tx, ty = max(-300, bx + ox), max(-300, by + oy)
         gdk_win = win.get_window()
+        win.move(tx, ty)
+        if gdk_win:
+            gdk_win.move(tx, ty)
+            try:
+                x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+                x11.XOpenDisplay.restype = ctypes.c_void_p
+                dpy = x11.XOpenDisplay(None)
+                if dpy:
+                    x11.XMoveWindow(ctypes.c_void_p(dpy), ctypes.c_ulong(gdk_win.get_xid()), ctypes.c_int(tx), ctypes.c_int(ty))
+                    x11.XFlush(ctypes.c_void_p(dpy))
+                    x11.XCloseDisplay(ctypes.c_void_p(dpy))
+            except Exception:
+                pass
+
         if gdk_win:
             _apply_x11_clickthrough(gdk_win)
             gdk_win.raise_()
