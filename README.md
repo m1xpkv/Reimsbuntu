@@ -4,6 +4,7 @@
 - **Unified Glass Capsule Docks & Vector Icons**: Bottom-left power dock and bottom-right system tray redesigned into dark glass pills with monochrome Adwaita symbolic icons, battery percentage, and date/time; collapsible telemetry sections keep `1366×768` layouts clean.
 - **Shared Drop (`~/MacOS-Share`) & QCOW2 Snapshots**: Built-in HTTP file exchange server (`port 8899`) with a dedicated toggle switch and bilingual guide, alongside one-click VM disk snapshot save, rollback, and deletion.
 - **One-Click OpenCore Rebuild & VM Diagnostics**: Safe `Update OpenCore` action preserving Mac serials and UUID for iCloud, plus `.dmg`/`.img` installer mount/eject, live QEMU boot logs, and ZIP bug-report export.
+- **Out-of-the-Box UEFI Secure Boot (`shim` + Signed GRUB)**: Built with Microsoft-signed `shimx64.efi` (`BOOTX64.EFI`), `mmx64.efi`, and Canonical-signed `grubx64.efi` + Linux `7.3.0-1007-oem`, allowing instant Live USB boot and installation without disabling Secure Boot in BIOS.
 - **Pre-Flight Readiness Guard & Smart Installer**: Startup `reims-ctl doctor` check, host-calibrated RAPL TDP presets, dynamic GPU detection, custom Plymouth boot splash, and Wi-Fi `.nmconnection` migration during dual-boot installation.
 
 
@@ -50,6 +51,7 @@ An ultra-lightweight, zero-background Linux operating system (**X11 / Openbox + 
 - **macOS-Inspired OLED Shell & Window Theme (`Reimsbuntu-OLED`):** Live active application switcher in the top bar (*Always on Top*, *Fullscreen*, *Minimize*, *Close*), floating dark glass capsule docks with monochrome Adwaita vector icons, collapsible telemetry panels, and a minimalist flat dark Openbox theme with circular traffic-light controls.
 - **OTA Update Center with Instant Snapshot Rollback:** Bilingual (English / Russian) graphical Update Center (`reimsbuntu-update-ui`) with automatic pre-update snapshots, a one-click **Rollback** action, and an independent desktop failsafe dock.
 - **Hardware Power Limits (TDP), Cooling & On-Demand Utilities:** Universal Intel/AMD RAPL wattage telemetry, PL1/PL2 power limits, one-click `TURBOBOOST` and `TGPU` controls, direct X11 corner HUD overlay, `Device Manager`, and on-demand GTK4 `Task Manager (Resources)` with zero background overhead.
+- **UEFI Secure Boot Ready (`shim-signed` & Signed Kernel):** Boots and installs seamlessly on UEFI systems with Secure Boot enabled out of the box via a Microsoft-signed `shim` + Canonical-signed `GRUB` & `Linux 7.3 OEM` boot chain.
 - **Unified Connectivity, Display & Smart Installer:** Single Wi-Fi & Bluetooth Connection Center (`reimsbuntu-netcenter`), laptop/DDC-CI brightness + Redshift, ZRAM (`zstd` 100%), and a graphical Dual-Boot installer (`Reimsbuntu-Installer.py`).
 
 
