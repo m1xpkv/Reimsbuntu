@@ -41,7 +41,13 @@ from .curve_page import CurvePage
 from .gauge import TempGauge              
 from .banner import banner as banner_for
 from .model import Model, Support              
-from .preview import KeyboardPreview              
+from .preview import KeyboardPreview
+from . import tahoe_wallpaper
+from .desktop_files import DesktopFilesCanvas
+from .tahoe_dock import TahoeDockBar
+from .left_hw_pane import build_left_hardware_pane
+from .right_vm_pane import build_right_vm_pane
+from .tahoe_panes import TahoePanesManager              
 
 _BRIGHTNESS_DEBOUNCE_MS = 180
 
@@ -97,112 +103,127 @@ class OverviewWindow(Adw.ApplicationWindow):
         content.set_margin_bottom(64)
         content.set_margin_start(20)
         content.set_margin_end(20)
-        content.append(self._build_banner(model))
-        content.append(self._build_hero())
-        content.append(Gtk.Separator())
-        content.append(self._build_profiles())
-        content.append(self._build_tdp_panel())
-        content.append(Gtk.Separator())
-        content.append(self._build_hud_config_panel())
-        ts_section_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        ts_box = self._build_ts_box()
-        ts_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self._ts_paused = False
-        ts_btn = self._make_collapsible_header("cpu_telemetry", tr("CPU Telemetry"), ts_box)
-        ts_hdr.append(ts_btn)
-        ts_section_box.append(ts_hdr)
-        ts_section_box.append(ts_box)
-        content.append(ts_section_box)
-        content.append(self._build_gpu_tuning_panel())
-        content.append(self._build_keyboard())
+        tahoe_wallpaper.generate_tahoe_wallpaper()
 
-        content.set_hexpand(True)
-        content.set_vexpand(True)
-        left_p = self._build_left_panel()
-        left_p.set_size_request(290, -1)
-        left_p.set_hexpand(False)
-
-        side_inner = self._build_side_panel()
-        side_inner.set_margin_bottom(76)
-        side_p = Gtk.ScrolledWindow(
-            hscrollbar_policy=Gtk.PolicyType.NEVER,
-            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-            child=side_inner,
-            vexpand=True
+        _hybrid_css = Gtk.CssProvider()
+        _hybrid_css.load_from_string("""
+            window.reims-hybrid-win, window.reims-hybrid-win > box, .reims-hybrid-transparent {
+                background-color: transparent;
+                background-image: none;
+            }
+            .tahoe-widget-pane {
+                background: linear-gradient(165deg, rgba(255, 255, 255, 0.15) 0%, rgba(28, 36, 52, 0.34) 45%, rgba(16, 22, 34, 0.44) 100%);
+                border: 1px solid rgba(255, 255, 255, 0.32);
+                border-radius: 22px;
+                box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(255, 255, 255, 0.12), 0 14px 36px rgba(0, 0, 0, 0.42);
+            }
+            .tahoe-glass-pill {
+                background-color: rgba(16, 20, 29, 0.80);
+                border: 1px solid rgba(255, 255, 255, 0.16);
+                border-radius: 999px;
+                padding: 3px 10px;
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+            }
+            .tahoe-dock-pill {
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.10) 100%);
+                border: 1px solid rgba(255, 255, 255, 0.38);
+                border-radius: 22px;
+                padding: 6px 14px;
+                box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.15), 0 12px 32px rgba(0, 0, 0, 0.48);
+            }
+            .tahoe-dock-btn {
+                border-radius: 13px;
+                padding: 6px;
+                transition: all 130ms ease;
+            }
+            .tahoe-dock-btn:hover {
+                background-color: rgba(255, 255, 255, 0.15);
+            }
+            .tahoe-dock-sep {
+                background-color: rgba(255, 255, 255, 0.22);
+                min-width: 1px;
+                margin: 6px 4px;
+            }
+            .tahoe-desktop-item {
+                border-radius: 14px;
+                padding: 4px;
+                border: 1px solid transparent;
+                transition: all 140ms ease;
+            }
+            
+            .tahoe-desktop-label {
+                color: #ffffff;
+                text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+                font-size: 12px;
+                font-weight: 500;
+                padding: 1px 6px;
+                border-radius: 5px;
+            }
+            .tahoe-desktop-lbl-sel {
+                background-color: #0a84ff;
+                text-shadow: none;
+                font-weight: 600;
+            }
+            .tahoe-grab-pill {
+                background-color: rgba(255, 255, 255, 0.28);
+                border-radius: 999px;
+                margin-bottom: 2px;
+            }
+            .tahoe-edge-tab {
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.11) 100%);
+                border: 1px solid rgba(255, 255, 255, 0.46);
+                border-radius: 999px;
+                min-width: 24px;
+                min-height: 86px;
+                padding: 0px;
+                color: rgba(255, 255, 255, 0.95);
+                box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.62), inset 0 -1px 0 rgba(255, 255, 255, 0.18), 0 8px 26px rgba(0, 0, 0, 0.38);
+            }
+            .tahoe-edge-tab:hover {
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.18) 100%);
+                border-color: rgba(255, 255, 255, 0.68);
+            }
+        """)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), _hybrid_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 8
         )
-        side_p.set_size_request(315, -1)
-        side_p.set_hexpand(False)
+        self.add_css_class("reims-hybrid-win")
 
-        main_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        main_split.append(left_p)
-        main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        main_split.append(content)
-        main_split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        main_split.append(side_p)
-        clamp = Adw.Clamp(maximum_size=1920, tightening_threshold=1920, child=main_split)
-        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                      child=clamp, vexpand=True)
+        left_scroll = build_left_hardware_pane(self, model)
+        side_p = build_right_vm_pane(self)
+
+        center_desktop = DesktopFilesCanvas(
+            on_toggle_widgets=lambda: self._panes_mgr.toggle_all() if hasattr(self, "_panes_mgr") else None,
+            toast_overlay=getattr(self, "_toasts", None),
+        )
+
+        stage_ov = Gtk.Overlay(child=center_desktop)
+        stage_ov.add_css_class("reims-hybrid-transparent")
+        stage_ov.set_hexpand(True)
+        stage_ov.set_vexpand(True)
+        self._panes_mgr = TahoePanesManager(stage_ov, left_scroll, side_p, pane_w=450)
+
+        main_split = stage_ov
+        scroller = main_split
         self._main_scroller = scroller
 
-        overlay = Gtk.Overlay(child=scroller)
-        self._pwr_win = Gtk.Window(
-            application=self.get_application(),
-            title="ReimsbuntuPowerDock",
-            decorated=False,
-            resizable=False,
-            focusable=False
+        bg_pic = Gtk.Picture.new_for_filename(tahoe_wallpaper.generate_tahoe_wallpaper())
+        bg_pic.set_content_fit(Gtk.ContentFit.COVER)
+        bg_pic.set_can_shrink(True)
+        bg_pic.set_hexpand(True)
+        bg_pic.set_vexpand(True)
+        self._desktop_bg_pic = bg_pic
+
+        root_ov = Gtk.Overlay(child=bg_pic)
+        root_ov.add_overlay(scroller)
+        overlay = root_ov
+        self._tahoe_dock = TahoeDockBar(
+            on_start_vm=lambda: self._on_start_vm_clicked(None) if hasattr(self, "_on_start_vm_clicked") else subprocess.Popen(["bash", "-c", f"{self._reims_bin()} start {self._selected_vm_name()} &"]),
+            on_toggle_widgets=lambda: self._panes_mgr.toggle_all(),
+            toast_overlay=getattr(self, "_toasts", None),
         )
-        self._pwr_win.add_css_class("reims-tray-win")
-        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        pwr_box.add_css_class("reims-pwr-pill")
-
-        _pwr_prov = Gtk.CssProvider()
-        _pwr_prov.load_from_string("""
-            .reims-pwr-pill {
-                background-color: alpha(@window_bg_color, 0.95);
-                border: 1px solid alpha(@window_fg_color, 0.16);
-                border-left: none;
-                border-bottom: none;
-                border-radius: 0px 14px 0px 0px;
-                padding: 2px 6px 2px 4px;
-                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-            }
-            button.pwr-off { color: #e01b24; border-radius: 10px; }
-            button.pwr-off:hover { background-color: rgba(255, 95, 86, 0.16); color: #ff7b72; }
-            button.pwr-reb { color: #e68a00; border-radius: 10px; }
-            button.pwr-reb:hover { background-color: rgba(255, 189, 46, 0.16); color: #ffd35c; }
-            button.pwr-hib { color: #26a269; border-radius: 10px; }
-            button.pwr-hib:hover { background-color: rgba(39, 201, 63, 0.16); color: #4ae160; }
-        """)
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _pwr_prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
-
-        img_off = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
-        img_off.set_pixel_size(15)
-        btn_off = Gtk.Button(child=img_off, tooltip_text=tr("Выключить компьютер / ноутбук"))
-        btn_off.add_css_class("flat")
-        btn_off.add_css_class("pwr-off")
-        btn_off.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl poweroff || sudo -n systemctl poweroff || sudo -n poweroff"]))
-        pwr_box.append(btn_off)
-
-        img_reb = Gtk.Image.new_from_icon_name("system-reboot-symbolic")
-        img_reb.set_pixel_size(15)
-        btn_reb = Gtk.Button(child=img_reb, tooltip_text=tr("Перезагрузить ноутбук"))
-        btn_reb.add_css_class("flat")
-        btn_reb.add_css_class("pwr-reb")
-        btn_reb.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl reboot || sudo -n systemctl reboot || sudo -n reboot"]))
-        pwr_box.append(btn_reb)
-
-        img_hib = Gtk.Image.new_from_icon_name("weather-clear-night-symbolic")
-        img_hib.set_pixel_size(15)
-        btn_hib = Gtk.Button(child=img_hib, tooltip_text=("Sleep" if get_lang() == "en" else "Спящий режим"))
-        btn_hib.add_css_class("flat")
-        btn_hib.add_css_class("pwr-hib")
-        btn_hib.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl suspend || sudo -n systemctl suspend"]))
-        pwr_box.append(btn_hib)
-
-
-        self._pwr_win.set_child(pwr_box)
-        self._pwr_win.present()
+        overlay.add_overlay(self._tahoe_dock)
+        # Bottom-left power dock integrated into macOS Top Menu Bar
         toolbar = Adw.ToolbarView()
         hdr = Adw.HeaderBar()
         hdr.set_show_title(False)
@@ -210,14 +231,46 @@ class OverviewWindow(Adw.ApplicationWindow):
         hdr.set_show_start_title_buttons(False)
         hdr.set_show_end_title_buttons(False)
         self._main_hdr = hdr
-        brand_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        brand_box.set_margin_start(10)
+        brand_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        brand_box.set_margin_start(6)
+        b_ico = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
+        b_ico.set_pixel_size(14)
         lbl_brand = Gtk.Label(label="Reimsbuntu")
         lbl_brand.add_css_class("heading")
-        lbl_author = Gtk.Label(label="by maxpkv")
-        lbl_author.add_css_class("dim-label")
+        brand_box.append(b_ico)
         brand_box.append(lbl_brand)
-        brand_box.append(lbl_author)
+
+        sys_menu_btn = Gtk.MenuButton(child=brand_box, tooltip_text="System Power & Session Menu")
+        sys_menu_btn.add_css_class("flat")
+        sys_pop = Gtk.Popover()
+        sys_v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        sys_v.set_margin_top(6)
+        sys_v.set_margin_bottom(6)
+        sys_v.set_margin_start(6)
+        sys_v.set_margin_end(6)
+        sys_v.set_size_request(210, -1)
+
+        en_m = get_lang() == "en"
+        sys_items = [
+            ("view-refresh-symbolic", "Restart Shell UI" if en_m else "Перезапустить Shell", "pkill -9 -f '/usr/bin/reimsbuntu-gui'; nohup /usr/bin/reimsbuntu-gui >/dev/null 2>&1 &"),
+            ("weather-clear-night-symbolic", "Sleep" if en_m else "Спящий режим", "systemctl suspend || sudo -n systemctl suspend"),
+            ("system-reboot-symbolic", "Restart..." if en_m else "Перезагрузить...", "systemctl reboot || sudo -n systemctl reboot || sudo -n reboot"),
+            ("system-shutdown-symbolic", "Shut Down..." if en_m else "Выключить...", "systemctl poweroff || sudo -n systemctl poweroff || sudo -n poweroff"),
+        ]
+        for s_ico, s_lbl, s_cmd in sys_items:
+            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            im = Gtk.Image.new_from_icon_name(s_ico)
+            im.set_pixel_size(15)
+            lb = Gtk.Label(label=s_lbl, xalign=0.0, hexpand=True)
+            r.append(im)
+            r.append(lb)
+            b = Gtk.Button(child=r)
+            b.add_css_class("flat")
+            b.connect("clicked", lambda _b, c=s_cmd: (sys_pop.popdown(), subprocess.Popen(["bash", "-c", c])))
+            sys_v.append(b)
+        sys_pop.set_child(sys_v)
+        sys_menu_btn.set_popover(sys_pop)
+        brand_box = sys_menu_btn
         hdr.pack_start(brand_box)
 
         self._lbl_sys_clock = Gtk.Label(label="")
@@ -248,16 +301,23 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._tray_box.set_valign(Gtk.Align.CENTER)
         hdr.pack_start(self._tray_box)
         self._services_updating = False
+        self._top_tray_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._br_stat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._top_tray_box.append(self._br_stat_box)
+
+        self._br_btn_lang = Gtk.Button(label="EN", tooltip_text=("Язык ввода (Alt+Shift)" if get_lang() == "ru" else "Input language (Alt+Shift)"))
+        self._br_btn_lang.add_css_class("flat")
+        self._br_btn_lang.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "xkblayout-state set +1 2>/dev/null || xdotool key Alt_L+Shift_L 2>/dev/null || true"]))
+        self._top_tray_box.append(self._br_btn_lang)
+
+        hdr.pack_end(self._top_tray_box)
         hdr.pack_end(self._build_settings_btn())
         hdr.pack_end(self._build_ota_btn())
-        hdr.pack_end(self._build_tgpu_btn())
-        hdr.pack_end(self._build_turbo_btn())
-        hdr.pack_end(self._build_hud_btn())
-        hdr.pack_end(self._build_reims_cli_btn())
-        hdr.pack_end(self._build_cmd_top_btn())
-        hdr.pack_end(self._build_browser_top_btn())
-        hdr.pack_end(self._build_header_brightness())
-        toolbar.add_top_bar(hdr)
+        hdr.pack_end(self._build_tahoe_cc_popover())
+        hdr.set_valign(Gtk.Align.START)
+        hdr.set_hexpand(True)
+        main_split.set_margin_top(30)
+        overlay.add_overlay(hdr)
         toolbar.set_content(overlay)
 
         overview = Adw.NavigationPage(title="Reimsbuntu", tag="overview",
@@ -305,8 +365,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 except Exception:
                     pass
             threading.Thread(target=_toggle_windows, daemon=True).start()
-        bg_click.connect("pressed", _on_bg_pressed)
-        self.add_controller(bg_click)
+        # Disabled Show-Desktop minimize on empty desktop click
 
         if os.environ.get("XDG_CURRENT_DESKTOP") == "Reimsbuntu" or os.path.exists("/etc/reimsbuntu/installed") or os.path.exists("/etc/reimsbuntu-release"):
             def _fit_monitor():
@@ -384,9 +443,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         items = self._load_tdp_presets()
         edit_mode = getattr(self, "_tdp_edit_mode", False)
 
-        for i in range(0, len(items), 3):
+        for i in range(0, len(items), 2):
             btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
-            for idx in range(i, min(i + 3, len(items))):
+            for idx in range(i, min(i + 2, len(items))):
                 it = items[idx]
                 pl1, pl2 = int(it["pl1"]), int(it["pl2"])
                 name = it.get("name") or "Custom"
@@ -515,6 +574,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         prefs = self._load_ui_prefs()
         collapsed = prefs.get("collapsed", {})
         is_open = not bool(collapsed.get(key, False))
+        state = {"open": is_open}
         target_widget.set_visible(is_open)
         for ew in (extra_widgets or []):
             ew.set_visible(is_open)
@@ -524,19 +584,17 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn.add_css_class("flat")
         btn.set_halign(Gtk.Align.START)
         btn.set_focus_on_click(False)
-        btn.set_can_focus(False)
+        btn.set_can_target(True)
         btn.set_tooltip_text("Click to collapse / expand section" if get_lang() == "en" else "Нажмите, чтобы свернуть или развернуть блок")
 
         def _toggle(_b):
-            vadj = self._main_scroller.get_vadjustment() if hasattr(self, "_main_scroller") else None
-            saved_v = vadj.get_value() if vadj else 0.0
-            nxt = not target_widget.get_visible()
+            nxt = not state["open"]
+            state["open"] = nxt
             target_widget.set_visible(nxt)
+            target_widget.queue_resize()
             for ew in (extra_widgets or []):
                 ew.set_visible(nxt)
             lbl.set_text(f"{'▾' if nxt else '▸'}  {title_text}")
-            if vadj is not None:
-                GLib.idle_add(lambda: (vadj.set_value(saved_v), False)[-1])
             pr = self._load_ui_prefs()
             col = pr.get("collapsed", {})
             col[key] = not nxt
@@ -581,6 +639,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._save_hud_cfg(d)
         dd_pos.connect("notify::selected", _on_pos)
         row1.append(dd_pos)
+        inner.append(row1)
+        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         row1.append(Gtk.Label(label="X:"))
         sp_ox = Gtk.SpinButton.new_with_range(-500, 500, 5)
@@ -592,7 +652,9 @@ class OverviewWindow(Adw.ApplicationWindow):
         sp_ox.connect("value-changed", _on_ox)
         row1.append(sp_ox)
 
-        row1.append(Gtk.Label(label="Y:"))
+        inner.append(row1)
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row2.append(Gtk.Label(label="Y:"))
         sp_oy = Gtk.SpinButton.new_with_range(-500, 500, 5)
         sp_oy.set_value(int(cfg.get("offset_y", 0)))
         def _on_oy(sp):
@@ -600,9 +662,9 @@ class OverviewWindow(Adw.ApplicationWindow):
             d["offset_y"] = int(sp.get_value())
             self._save_hud_cfg(d)
         sp_oy.connect("value-changed", _on_oy)
-        row1.append(sp_oy)
+        row2.append(sp_oy)
 
-        row1.append(Gtk.Label(label="Size:" if en else "Шрифт:"))
+        row2.append(Gtk.Label(label="Size:" if en else "Шрифт:"))
         sp_sz = Gtk.SpinButton.new_with_range(9, 20, 1)
         sp_sz.set_value(int(cfg.get("font_size", 12)))
         def _on_sz(sp):
@@ -610,9 +672,11 @@ class OverviewWindow(Adw.ApplicationWindow):
             d["font_size"] = int(sp.get_value())
             self._save_hud_cfg(d)
         sp_sz.connect("value-changed", _on_sz)
-        row1.append(sp_sz)
+        row2.append(sp_sz)
+        inner.append(row2)
 
-        row1.append(Gtk.Label(label="Opacity:" if en else "Яркость:"))
+        row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row3.append(Gtk.Label(label="Opacity:" if en else "Яркость:"))
         sc_op = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.15, 1.00, 0.05)
         sc_op.set_hexpand(True)
         sc_op.set_draw_value(False)
@@ -624,8 +688,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             d["opacity"] = round(v, 2)
             self._save_hud_cfg(d)
         sc_op.connect("value-changed", _on_op)
-        row1.append(sc_op)
-        inner.append(row1)
+        row3.append(sc_op)
+        inner.append(row3)
 
         all_metrics = [
             ("show_gpu", "GPU", True),
@@ -644,8 +708,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         if hw_backend.has_battery():
             all_metrics.append(("show_bat", "BAT", False))
 
-        mgrid = Gtk.Grid(column_spacing=12, row_spacing=6, column_homogeneous=True)
-        cols = 5
+        mgrid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+        cols = 2
         for idx, (mkey, mlabel, mdef) in enumerate(all_metrics):
             chk = Gtk.CheckButton(label=mlabel, active=bool(cfg.get(mkey, mdef)))
             chk.set_halign(Gtk.Align.START)
@@ -670,6 +734,7 @@ class OverviewWindow(Adw.ApplicationWindow):
                 border-color: rgba(255, 255, 255, 0.30);
             }
             spinbutton {
+                min-width: 74px;
                 background-color: rgba(255, 255, 255, 0.05);
                 border: 1px solid rgba(255, 255, 255, 0.16);
                 border-radius: 8px;
@@ -1434,7 +1499,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
     def _refresh_side_ui(self):
         try:
-            pid = subprocess.check_output(["pgrep", "-x", "qemu-system-x86_64"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip().splitlines()
+            pid = subprocess.check_output(["pgrep", "-f", "qemu-system-x86"], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip().splitlines()
             if pid:
                 st = subprocess.check_output(["ps", "-o", "state=", "-p", pid[0]], stderr=subprocess.DEVNULL, timeout=0.5).decode().strip()
             else:
@@ -1776,7 +1841,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         row_mode = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         lbl_gname = Gtk.Label(label=caps["name"], xalign=0.0, hexpand=True); lbl_gname.add_css_class("heading")
-        row_mode.append(lbl_gname)
+        inner.append(lbl_gname)
         max_c = caps["max_clk"]
         eco_c, bal_c = max(caps["min_clk"] + 100, int(round((max_c * 0.57) / 50.0) * 50)), max(caps["min_clk"] + 200, int(round((max_c * 0.78) / 50.0) * 50))
         self._gpu_preset_clocks = [0, eco_c, bal_c, 0]
@@ -1792,6 +1857,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         row_clocks = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row_clocks.append(Gtk.Label(label="Core Max (MHz):" if en else "Ядро макс:"))
         self._sp_gpu_clk = Gtk.SpinButton.new_with_range(0, max_c, 50); self._sp_gpu_clk.set_value(0); row_clocks.append(self._sp_gpu_clk)
+        inner.append(row_clocks)
+        row_clocks = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row_clocks.append(Gtk.Label(label="Mem Max (MHz):" if en else "Память макс:"))
         self._sp_gpu_mclk = Gtk.SpinButton.new_with_range(0, caps.get("max_mclk", 7000), 100); self._sp_gpu_mclk.set_value(0)
         if caps["vendor"] == "intel" or (caps["vendor"] == "amd" and not caps.get("amd_mclk")): self._sp_gpu_mclk.set_sensitive(False)
@@ -1804,6 +1871,8 @@ class OverviewWindow(Adw.ApplicationWindow):
             tdp_tip = "Power limit is locked by laptop VBIOS/EC" if en else "Лимит TDP заблокирован в VBIOS/EC ноутбука"
         lbl_tdp = Gtk.Label(label=tdp_lbl)
         lbl_tdp.set_tooltip_text(tdp_tip)
+        inner.append(row_clocks)
+        row_clocks = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row_clocks.append(lbl_tdp)
         self._sp_gpu_pwr = Gtk.SpinButton.new_with_range(caps["pwr_min"], caps["pwr_max"], 5)
         self._sp_gpu_pwr.set_tooltip_text(tdp_tip)
@@ -1814,26 +1883,32 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._sp_gpu_pwr.set_sensitive(False)
         row_clocks.append(self._sp_gpu_pwr); inner.append(row_clocks)
 
-        row_oc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row_oc.append(Gtk.Label(label="Core Offset:" if en else "Сдвиг ядра:"))
-        self._sp_gpu_coff = Gtk.SpinButton.new_with_range(-500, 300, 15); self._sp_gpu_coff.set_value(0); row_oc.append(self._sp_gpu_coff)
-        row_oc.append(Gtk.Label(label="Undervolt (mV):" if caps["vendor"] == "amd" else ("Mem Offset:" if en else "Сдвиг памяти:")))
+        row_oc1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_oc1.append(Gtk.Label(label="Core Offset:" if en else "Сдвиг ядра:"))
+        self._sp_gpu_coff = Gtk.SpinButton.new_with_range(-500, 300, 15); self._sp_gpu_coff.set_value(0); row_oc1.append(self._sp_gpu_coff)
+        inner.append(row_oc1)
+
+        row_oc2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_oc2.append(Gtk.Label(label="Undervolt (mV):" if caps["vendor"] == "amd" else ("Mem Offset:" if en else "Сдвиг памяти:")))
         self._sp_gpu_moff = Gtk.SpinButton.new_with_range(-150, 50, 5) if caps["vendor"] == "amd" else Gtk.SpinButton.new_with_range(-1000, 1500, 50)
-        self._sp_gpu_moff.set_value(0); row_oc.append(self._sp_gpu_moff)
+        self._sp_gpu_moff.set_value(0); row_oc2.append(self._sp_gpu_moff)
+        inner.append(row_oc2)
+
+        row_oc3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         if caps["vendor"] == "nvidia" and not caps.get("coolbits", False):
             self._sp_gpu_coff.set_sensitive(False); self._sp_gpu_moff.set_sensitive(False)
             btn_cb = Gtk.Button(label="Enable OC" if en else "Вкл. разгон")
-            btn_cb.connect("clicked", self._on_enable_nvidia_coolbits); row_oc.append(btn_cb)
+            btn_cb.connect("clicked", self._on_enable_nvidia_coolbits); row_oc3.append(btn_cb)
         if caps.get("prime_avail", False):
             self._dd_gpu_prime = Gtk.DropDown.new_from_strings(["PRIME: on-demand", "PRIME: nvidia", "PRIME: intel"])
             if caps.get("prime_mode") == "nvidia": self._dd_gpu_prime.set_selected(1)
             elif caps.get("prime_mode") == "intel": self._dd_gpu_prime.set_selected(2)
-            self._dd_gpu_prime.connect("notify::selected", self._on_prime_mode_changed); row_oc.append(self._dd_gpu_prime)
+            self._dd_gpu_prime.connect("notify::selected", self._on_prime_mode_changed); row_oc3.append(self._dd_gpu_prime)
         btn_gpu_apply = Gtk.Button(label="Apply" if en else "Применить")
         btn_gpu_apply.add_css_class("suggested-action"); btn_gpu_apply.set_halign(Gtk.Align.END); btn_gpu_apply.set_hexpand(True)
-        btn_gpu_apply.connect("clicked", lambda _b: self._apply_gpu_tuning()); row_oc.append(btn_gpu_apply); inner.append(row_oc)
+        btn_gpu_apply.connect("clicked", lambda _b: self._apply_gpu_tuning()); row_oc3.append(btn_gpu_apply); inner.append(row_oc3)
 
-        card.append(inner); box.append(card)
+        card.append(inner); box.append(card); card.set_visible(not bool(self._load_ui_prefs().get("collapsed", {}).get("gpu_tuning", False)))
         self._refresh_gpu_tuning_stat(); GLib.timeout_add(1500, self._refresh_gpu_tuning_stat)
         return box
 
@@ -2618,10 +2693,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         left.set_margin_start(20)
         left.set_margin_end(12)
 
-        lbl_qt = _section_title(tr("Quick Tools"))
-        lbl_qt.set_xalign(0.5)
-        lbl_qt.set_halign(Gtk.Align.CENTER)
-        left.append(lbl_qt)
+        left.set_margin_top(4)
+        left.set_margin_bottom(8)
+        left.set_margin_start(0)
+        left.set_margin_end(0)
 
         def _make_tool_btn(icon_name: str, text_lbl: str, tip: str, hexp: bool = False) -> Gtk.Button:
             b = Gtk.Button(tooltip_text=tip, hexpand=hexp)
@@ -2637,43 +2712,14 @@ class OverviewWindow(Adw.ApplicationWindow):
             b.set_child(bx)
             return b
 
-        btn_clean = _make_tool_btn("edit-clear-all-symbolic", ("Clean Cache" if get_lang() == "en" else "Очистить кэш"), tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
-        btn_clean.connect("clicked", self._on_clean_clicked)
-        left.append(btn_clean)
-
         if os.path.exists("/run/live/medium/live/filesystem.squashfs") or os.path.exists("/cdrom/live/filesystem.squashfs"):
             btn_inst = _make_tool_btn("drive-harddisk-symbolic", tr("Install OS"), tr("Установить Reimsbuntu на диск"))
             btn_inst.add_css_class("suggested-action")
             btn_inst.connect("clicked", lambda _b: subprocess.Popen(["sudo", "/usr/local/bin/reimsbuntu-installer"]))
             left.append(btn_inst)
 
-        btn_files = _make_tool_btn("system-file-manager-symbolic", "Explorer", tr("Открыть файловый менеджер (nautilus)"))
-        btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session nautilus >/dev/null 2>&1 & else setsid nautilus >/dev/null 2>&1 & fi"]))
-        left.append(btn_files)
-
-        btn_netcenter = _make_tool_btn("network-wireless-symbolic", ("Connection Center" if get_lang() == "en" else "Центр подключений"), tr("Управление Wi-Fi и Bluetooth"))
-        btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
-        left.append(btn_netcenter)
-
-        self._btn_devmgr = _make_tool_btn(
-            "applications-system-symbolic",
-            "Device Manager" if get_lang() == "en" else "Диспетчер устройств",
-            "Hardware controllers, PCI/USB & kernel drivers" if get_lang() == "en" else "Оборудование компьютера, PCI/USB и состояние драйверов"
-        )
-        self._btn_devmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-devmgr"]))
-        left.append(self._btn_devmgr)
-
-        self._btn_taskmgr = _make_tool_btn(
-            "utilities-system-monitor-symbolic",
-            "Task Manager" if get_lang() == "en" else "Диспетчер задач",
-            tr("Открыть диспетчер задач и ресурсов (Resources, без фоновой нагрузки)")
-        )
-        self._btn_taskmgr.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-taskmgr"]))
-        left.append(self._btn_taskmgr)
         GLib.timeout_add_seconds(3, self._bg_check_devmgr_once)
         GLib.timeout_add_seconds(5400, self._bg_check_devmgr_periodic)
-
-        left.append(self._build_audio_panel())
 
         df_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self._btn_df_left = _make_tool_btn(
@@ -3090,7 +3136,7 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _on_open_share_dir(self, _btn) -> None:
         sdir = os.path.expanduser("~/MacOS-Share")
         os.makedirs(sdir, exist_ok=True)
-        cmd = f'for fm in nautilus thunar pcmanfm nemo dolphin xdg-open; do command -v $fm >/dev/null 2>&1 && nohup $fm "{sdir}" >/dev/null 2>&1 & break; done'
+        cmd = f'nohup /usr/local/bin/reimsbuntu-finder "{sdir}" >/dev/null 2>&1 &'
         subprocess.Popen(["bash", "-c", cmd], start_new_session=True)
 
     def _on_share_toggled(self, _sw, state: bool) -> bool:
@@ -3713,6 +3759,83 @@ class OverviewWindow(Adw.ApplicationWindow):
             self._syncing_tgpu_btn = False
         return True
 
+    def _build_tahoe_cc_popover(self) -> Gtk.MenuButton:
+        en = get_lang() == "en"
+        ico = Gtk.Image.new_from_icon_name("preferences-other-symbolic")
+        ico.set_pixel_size(14)
+        btn = Gtk.MenuButton(
+            child=ico,
+            tooltip_text="Control Center (macOS Tahoe)" if en else "Пункт управления (macOS Tahoe)"
+        )
+        btn.add_css_class("flat")
+
+        pop = Gtk.Popover()
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(12)
+        root.set_margin_bottom(12)
+        root.set_margin_start(14)
+        root.set_margin_end(14)
+        root.set_size_request(295, -1)
+
+        # Top row: Glass toggle tiles (HUD, TurboBoost, TGPU, Shared Drop)
+        tiles = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        tiles.attach(self._build_hud_btn(), 0, 0, 1, 1)
+        tiles.attach(self._build_turbo_btn(), 1, 0, 1, 1)
+        tiles.attach(self._build_tgpu_btn(), 0, 1, 1, 1)
+
+        btn_drop = Gtk.ToggleButton(label="Shared Drop :8899")
+        btn_drop.set_active(subprocess.call(["pgrep", "-f", "reimsbuntu-shared-drop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0)
+        def _on_drop_t(tb):
+            if tb.get_active():
+                os.makedirs(os.path.expanduser("~/MacOS-Share"), exist_ok=True)
+                subprocess.Popen(["bash", "-c", "nohup /usr/local/bin/reimsbuntu-shared-drop >/dev/null 2>&1 &"])
+            else:
+                subprocess.Popen(["bash", "-c", "pkill -f reimsbuntu-shared-drop 2>/dev/null || true"])
+        btn_drop.connect("toggled", _on_drop_t)
+        tiles.attach(btn_drop, 1, 1, 1, 1)
+        root.append(tiles)
+
+        # Quick launch row (Terminal / reims-ctl / Browser)
+        qrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        qrow.append(self._build_cmd_top_btn())
+        qrow.append(self._build_reims_cli_btn())
+        qrow.append(self._build_browser_top_btn())
+        root.append(qrow)
+
+        # Display brightness & Night Shift slider card
+        disp_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        disp_card.add_css_class("card")
+        disp_card.set_margin_top(2)
+        d_lbl = Gtk.Label(label="Display & Night Shift" if en else "Дисплей и ночной свет", xalign=0.0)
+        d_lbl.add_css_class("caption-heading")
+        d_lbl.set_margin_top(8)
+        d_lbl.set_margin_start(10)
+        disp_card.append(d_lbl)
+        br_box = self._build_header_brightness()
+        br_box.set_margin_bottom(8)
+        br_box.set_margin_start(8)
+        br_box.set_margin_end(8)
+        disp_card.append(br_box)
+        root.append(disp_card)
+
+        aud_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        aud_card.add_css_class("card")
+        aud_inner = self._build_audio_panel()
+        aud_inner.set_margin_top(8)
+        aud_inner.set_margin_bottom(8)
+        aud_inner.set_margin_start(10)
+        aud_inner.set_margin_end(10)
+        aud_card.append(aud_inner)
+        root.append(aud_card)
+
+        btn_cc_clean = Gtk.Button(label="🧹 Clean RAM & System Cache" if en else "🧹 Очистить кэш ОЗУ и системы")
+        btn_cc_clean.connect("clicked", self._on_clean_clicked)
+        root.append(btn_cc_clean)
+
+        pop.set_child(root)
+        btn.set_popover(pop)
+        return btn
+
     def _build_settings_btn(self) -> Gtk.MenuButton:
         prefs = self._load_ui_prefs()
         dark = bool(prefs.get("dark", True))
@@ -3828,7 +3951,7 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _build_hero(self) -> Gtk.Box:
         self._cpu_gauge = TempGauge("CPU")
         self._gpu_gauge = TempGauge("GPU")
-        gauges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        gauges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
         gauges.append(self._cpu_gauge)
         gauges.append(self._gpu_gauge)
 
@@ -3837,25 +3960,20 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._cpu_rpm, self._cpu_duty, cpu_block = self._build_fan_block("CPU fan")
         self._gpu_rpm, self._gpu_duty, gpu_block = self._build_fan_block("GPU fan")
-        fans = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+
+        fans = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24, homogeneous=True)
         fans.append(cpu_block)
         fans.append(gpu_block)
 
         self._hero_paused = False
         self._last_hero_telemetry = None
 
-        pill_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self._pill.set_hexpand(True)
-        pill_row.append(self._pill)
-
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                       valign=Gtk.Align.CENTER, hexpand=True)
-        side.append(pill_row)
-        side.append(fans)
-
-        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        hero.set_margin_top(4)
+        hero.set_margin_bottom(4)
         hero.append(gauges)
-        hero.append(side)
+        hero.append(self._pill)
+        hero.append(fans)
 
         self._hero_gauges = gauges
         self._hero_fans = fans
@@ -3909,11 +4027,10 @@ class OverviewWindow(Adw.ApplicationWindow):
         header.append(_section_title(tr("Fan profile")))
         header.append(self._now_label)
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
-        row.add_css_class("linked")
+        row = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
         self._profile_buttons: dict[str, Gtk.ToggleButton] = {}
         group: Gtk.ToggleButton | None = None
-        for profile in profiles.SELECTABLE:
+        for p_idx, profile in enumerate(profiles.SELECTABLE):
             button = Gtk.ToggleButton()
             button.add_css_class("profile-btn")
             if profile.is_firmware:
@@ -3933,7 +4050,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             else:
                 button.set_group(group)
             button.connect("toggled", self._on_profile_toggled, profile.id)
-            row.append(button)
+            row.attach(button, p_idx % 2, p_idx // 2, 1, 1)
             self._profile_buttons[profile.id] = button
             self._controls.append(button)
 
@@ -3949,7 +4066,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._custom_button.set_child(inner)
         self._custom_button.set_tooltip_text("Draw your own temperature curve")
         self._custom_button.connect("clicked", self._on_custom_clicked)
-        row.append(self._custom_button)
+        c_idx = len(profiles.SELECTABLE)
+        row.attach(self._custom_button, c_idx % 2, c_idx // 2, 1, 1)
         self._controls.append(self._custom_button)
 
         escape = Gtk.Label(
@@ -4007,11 +4125,11 @@ class OverviewWindow(Adw.ApplicationWindow):
         header.append(self._colour_label)
         header.append(self._switch)
 
-        swatch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        swatch_row = Gtk.Grid(column_spacing=8, row_spacing=8)
         self._swatches: list[tuple[Gtk.Button, palette.RGB]] = []
-        for name, rgb in palette.SWATCHES:
+        for s_idx, (name, rgb) in enumerate(palette.SWATCHES):
             button = self._build_swatch(name, rgb)
-            swatch_row.append(button)
+            swatch_row.attach(button, s_idx % 5, s_idx // 5, 1, 1)
             self._swatches.append((button, rgb))
             self._controls.append(button)
 
@@ -4021,7 +4139,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._color_button.set_tooltip_text("Pick any colour")
         self._color_button.connect("notify::rgba", self._on_custom_colour)
         self._controls.append(self._color_button)
-        swatch_row.append(self._color_button)
+        swatch_row.attach(self._color_button, len(palette.SWATCHES) % 5, len(palette.SWATCHES) // 5, 1, 1)
 
         brightness_label = Gtk.Label(label=tr("Brightness"), xalign=0.0)
         brightness_label.add_css_class("row-label")
@@ -4042,7 +4160,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         self._preview = KeyboardPreview()
 
-        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         body.append(left)
         body.append(self._preview)
         kbd_toggle_slot.append(self._make_collapsible_header("keyboard_light", tr("Keyboard light"), body, [self._colour_label, self._switch]))
@@ -4267,7 +4385,7 @@ class OverviewWindow(Adw.ApplicationWindow):
     def _position_tray_win(self) -> bool:
         try:
             if not hasattr(self, "_tray_win") or not self._tray_win.get_visible():
-                return True
+                return False
             disp = Gdk.Display.get_default()
             mon = disp.get_monitors().get_item(0) if disp else None
             geo = mon.get_geometry() if mon else None
@@ -4301,6 +4419,14 @@ class OverviewWindow(Adw.ApplicationWindow):
         return True
 
     def _build_bottom_right_tray(self) -> None:
+        self._br_win_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._br_last_win_sig = None
+        self._br_last_stat_sig = None
+        self._refresh_br_tray()
+        GLib.timeout_add(1500, self._refresh_br_tray)
+        return
+
+    def _disabled_legacy_bottom_tray(self) -> None:
         self._tray_win = Gtk.Window(
             application=self.get_application(),
             title="ReimsbuntuTray",
@@ -4406,6 +4532,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         t = text.lower()
         if "chrom" in t or "browser" in t: return "web-browser-symbolic", "Browser"
         if "terminal" in t or "bash" in t or "cmd" in t: return "utilities-terminal-symbolic", "Terminal"
+        if "reimsbuntu-finder" in t or "finder" in t: return "system-file-manager-symbolic", "Finder"
         if "nautilus" in t or "explorer" in t or "files" in t: return "system-file-manager-symbolic", "Files"
         if "qemu" in t or "macos" in t: return "computer-apple-ipad-symbolic", "macOS VM"
         if "deskflow" in t: return "input-mouse-symbolic", "Deskflow"
@@ -4523,6 +4650,9 @@ class OverviewWindow(Adw.ApplicationWindow):
                 pass
 
             win_sig = (df_active,) + tuple((k[0], len(v), v[-1]) for k, v in groups.items())
+            if hasattr(self, "_tahoe_dock"):
+                dock_groups = {name: [(w, name) for w in wids] for (_ico, name), wids in groups.items()}
+                self._tahoe_dock.update_running_windows(dock_groups)
             if win_sig != self._br_last_win_sig:
                 self._br_last_win_sig = win_sig
                 GLib.idle_add(self._position_tray_win)
