@@ -159,19 +159,19 @@ class OverviewWindow(Adw.ApplicationWindow):
         _pwr_prov = Gtk.CssProvider()
         _pwr_prov.load_from_string("""
             .reims-pwr-pill {
-                background-color: rgba(14, 17, 23, 0.95);
-                border: 1px solid rgba(255, 255, 255, 0.18);
+                background-color: alpha(@window_bg_color, 0.95);
+                border: 1px solid alpha(@window_fg_color, 0.16);
                 border-left: none;
                 border-bottom: none;
                 border-radius: 0px 14px 0px 0px;
                 padding: 2px 6px 2px 4px;
-                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
             }
-            button.pwr-off { color: #ff5f56; border-radius: 10px; }
+            button.pwr-off { color: #e01b24; border-radius: 10px; }
             button.pwr-off:hover { background-color: rgba(255, 95, 86, 0.16); color: #ff7b72; }
-            button.pwr-reb { color: #ffbd2e; border-radius: 10px; }
+            button.pwr-reb { color: #e68a00; border-radius: 10px; }
             button.pwr-reb:hover { background-color: rgba(255, 189, 46, 0.16); color: #ffd35c; }
-            button.pwr-hib { color: #27c93f; border-radius: 10px; }
+            button.pwr-hib { color: #26a269; border-radius: 10px; }
             button.pwr-hib:hover { background-color: rgba(39, 201, 63, 0.16); color: #4ae160; }
         """)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _pwr_prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
@@ -194,11 +194,12 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         img_hib = Gtk.Image.new_from_icon_name("weather-clear-night-symbolic")
         img_hib.set_pixel_size(15)
-        btn_hib = Gtk.Button(child=img_hib, tooltip_text=tr("Спящий режим"))
+        btn_hib = Gtk.Button(child=img_hib, tooltip_text=("Sleep" if get_lang() == "en" else "Спящий режим"))
         btn_hib.add_css_class("flat")
         btn_hib.add_css_class("pwr-hib")
         btn_hib.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl suspend || sudo -n systemctl suspend"]))
         pwr_box.append(btn_hib)
+
 
         self._pwr_win.set_child(pwr_box)
         self._pwr_win.present()
@@ -2619,7 +2620,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             b.set_child(bx)
             return b
 
-        btn_clean = _make_tool_btn("edit-clear-all-symbolic", tr("Очистить кэш"), tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
+        btn_clean = _make_tool_btn("edit-clear-all-symbolic", ("Clean Cache" if get_lang() == "en" else "Очистить кэш"), tr("Освободить кэш ОЗУ, apt, журналы и миниатюры"))
         btn_clean.connect("clicked", self._on_clean_clicked)
         left.append(btn_clean)
 
@@ -2633,7 +2634,7 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_files.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "if [ -z \"$DBUS_SESSION_BUS_ADDRESS\" ] && command -v dbus-run-session >/dev/null 2>&1; then setsid dbus-run-session nautilus >/dev/null 2>&1 & else setsid nautilus >/dev/null 2>&1 & fi"]))
         left.append(btn_files)
 
-        btn_netcenter = _make_tool_btn("network-wireless-symbolic", tr("Центр подключений"), tr("Управление Wi-Fi и Bluetooth"))
+        btn_netcenter = _make_tool_btn("network-wireless-symbolic", ("Connection Center" if get_lang() == "en" else "Центр подключений"), tr("Управление Wi-Fi и Bluetooth"))
         btn_netcenter.connect("clicked", lambda _b: subprocess.Popen(["/usr/local/bin/reimsbuntu-netcenter"]))
         left.append(btn_netcenter)
 
@@ -2710,7 +2711,7 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         btn_restart_shell = _make_tool_btn(
             "view-refresh-symbolic",
-            tr("Перезапустить оболочку"),
+            ("Restart Shell" if get_lang() == "en" else "Перезапустить оболочку"),
             tr("Перезапустить панель Reimsbuntu Shell и системный трей")
         )
         btn_restart_shell.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "pkill -f /usr/bin/reimsbuntu-gui"]))
@@ -4301,26 +4302,26 @@ class OverviewWindow(Adw.ApplicationWindow):
             box-shadow: none;
         }
         .reims-tray-pill {
-            background-color: rgba(14, 17, 23, 0.95);
-            border: 1px solid rgba(255, 255, 255, 0.18);
+            background-color: alpha(@window_bg_color, 0.95);
+            border: 1px solid alpha(@window_fg_color, 0.16);
             border-right: none;
             border-bottom: none;
             border-radius: 14px 0px 0px 0px;
             padding: 2px 0px 2px 6px;
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
         }
         .reims-desk-strip {
             min-width: 6px;
             margin: 0px 0px 0px 4px;
-            border-left: 1px solid rgba(255, 255, 255, 0.18);
-            background-color: rgba(255, 255, 255, 0.03);
+            border-left: 1px solid alpha(@window_fg_color, 0.16);
+            background-color: alpha(@window_fg_color, 0.04);
         }
         .reims-desk-strip:hover {
-            background-color: rgba(98, 160, 234, 0.38);
-            border-left-color: rgba(98, 160, 234, 0.80);
+            background-color: rgba(53, 132, 228, 0.30);
+            border-left-color: rgba(53, 132, 228, 0.75);
         }
         .reims-tray-sep {
-            background-color: rgba(255, 255, 255, 0.22);
+            background-color: alpha(@window_fg_color, 0.18);
             min-width: 1px;
             margin: 5px 4px;
         }

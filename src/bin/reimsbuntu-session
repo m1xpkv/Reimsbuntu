@@ -1,5 +1,11 @@
 #!/bin/bash
 
+unset GTK_THEME
+export ADW_DEBUG_COLOR_SCHEME="prefer-dark"
+export ADW_DISABLE_PORTAL=1
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' >/dev/null 2>&1 || true
+
 # Enable touchpad tap-to-click on laptops out of the box
 if command -v xinput >/dev/null 2>&1; then
     for tid in $(xinput list --id-only 2>/dev/null); do
