@@ -80,4 +80,3 @@ systemctl daemon-reload
 systemctl enable reimsbuntu-hw-init.service
 
 echo "=== Installation complete! Run 'reimsbuntu-gui' or select 'Reimsbuntu Shell' at login. ==="
-if [ -d "$SCRIPT_DIR/src/themes/Reimsbuntu-OLED" ]; then mkdir -p /usr/share/themes ~/.local/share/themes && cp -rf "$SCRIPT_DIR/src/themes/Reimsbuntu-OLED" /usr/share/themes/ && cp -rf "$SCRIPT_DIR/src/themes/Reimsbuntu-OLED" ~/.local/share/themes/; fi

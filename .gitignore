@@ -1,7 +1,0 @@
-*.iso
-*.img
-*.qcow2
-__pycache__/
-*.py[cod]
-builder/work/
-.DS_Store

@@ -7,15 +7,15 @@ window.client.padding.height: 0
 menu.overlap.x: -2
 menu.overlap.y: 0
 
-window.active.border.color: #4a4f5e
-window.inactive.border.color: #2c2f38
-window.active.title.separator.color: #343742
-window.inactive.title.separator.color: #1d1e24
+window.active.border.color: #2b3242
+window.inactive.border.color: #191d26
+window.active.title.separator.color: #1e2330
+window.inactive.title.separator.color: #14171f
 
 window.active.title.bg: flat solid
-window.active.title.bg.color: #23252e
+window.active.title.bg.color: #12151e
 window.inactive.title.bg: flat solid
-window.inactive.title.bg.color: #181920
+window.inactive.title.bg.color: #0d1017
 
 window.active.label.bg: parentrelative
 window.active.label.text.color: #e6edf3
@@ -26,10 +26,10 @@ window.label.text.justify: center
 window.active.button.unpressed.bg: parentrelative
 window.active.button.unpressed.image.color: #9ba3b4
 window.active.button.hover.bg: flat solid
-window.active.button.hover.bg.color: #2a2c34
+window.active.button.hover.bg.color: #232938
 window.active.button.hover.image.color: #ffffff
 window.active.button.pressed.bg: flat solid
-window.active.button.pressed.bg.color: #353842
+window.active.button.pressed.bg.color: #2f374a
 window.active.button.pressed.image.color: #ffffff
 window.active.button.disabled.bg: parentrelative
 window.active.button.disabled.image.color: #3a4152
@@ -45,16 +45,16 @@ window.inactive.button.disabled.bg: parentrelative
 window.inactive.button.disabled.image.color: #2d3340
 
 menu.border.width: 1
-menu.border.color: #2c2e36
+menu.border.color: #2b3242
 menu.items.bg: flat solid
-menu.items.bg.color: #1c1d22
+menu.items.bg.color: #12151e
 menu.items.text.color: #e6edf3
 menu.items.active.bg: flat solid
 menu.items.active.bg.color: #1f6feb
 menu.items.active.text.color: #ffffff
 menu.items.disabled.text.color: #6e7681
 menu.title.bg: flat solid
-menu.title.bg.color: #15161a
+menu.title.bg.color: #0d1017
 menu.title.text.color: #8b949e
 menu.title.text.justify: left
 menu.separator.color: #21262d
