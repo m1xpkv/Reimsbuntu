@@ -145,13 +145,28 @@ class OverviewWindow(Adw.ApplicationWindow):
         self._main_scroller = scroller
 
         overlay = Gtk.Overlay(child=scroller)
-        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2, halign=Gtk.Align.START, valign=Gtk.Align.END)
-        pwr_box.set_margin_start(14)
-        pwr_box.set_margin_bottom(10)
-        pwr_box.add_css_class("reims-tray-pill")
+        self._pwr_win = Gtk.Window(
+            application=self.get_application(),
+            title="ReimsbuntuPowerDock",
+            decorated=False,
+            resizable=False,
+            focusable=False
+        )
+        self._pwr_win.add_css_class("reims-tray-win")
+        pwr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        pwr_box.add_css_class("reims-pwr-pill")
 
         _pwr_prov = Gtk.CssProvider()
         _pwr_prov.load_from_string("""
+            .reims-pwr-pill {
+                background-color: rgba(14, 17, 23, 0.95);
+                border: 1px solid rgba(255, 255, 255, 0.18);
+                border-left: none;
+                border-bottom: none;
+                border-radius: 0px 14px 0px 0px;
+                padding: 2px 6px 2px 4px;
+                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+            }
             button.pwr-off { color: #ff5f56; border-radius: 10px; }
             button.pwr-off:hover { background-color: rgba(255, 95, 86, 0.16); color: #ff7b72; }
             button.pwr-reb { color: #ffbd2e; border-radius: 10px; }
@@ -185,7 +200,8 @@ class OverviewWindow(Adw.ApplicationWindow):
         btn_hib.connect("clicked", lambda _b: subprocess.Popen(["bash", "-c", "systemctl suspend || sudo -n systemctl suspend"]))
         pwr_box.append(btn_hib)
 
-        overlay.add_overlay(pwr_box)
+        self._pwr_win.set_child(pwr_box)
+        self._pwr_win.present()
         toolbar = Adw.ToolbarView()
         hdr = Adw.HeaderBar()
         hdr.set_show_title(False)
@@ -4251,6 +4267,17 @@ class OverviewWindow(Adw.ApplicationWindow):
                 ["wmctrl", "-r", "ReimsbuntuTray", "-b", "add,above,sticky"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
+            if hasattr(self, "_pwr_win") and self._pwr_win.get_visible():
+                ph = max(34, self._pwr_win.get_height() or 38)
+                py = max(0, sh - ph)
+                subprocess.Popen(
+                    ["wmctrl", "-r", "ReimsbuntuPowerDock", "-e", f"0,0,{py},-1,-1"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+                subprocess.Popen(
+                    ["wmctrl", "-r", "ReimsbuntuPowerDock", "-b", "add,above,sticky"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
         except Exception:
             pass
         return True

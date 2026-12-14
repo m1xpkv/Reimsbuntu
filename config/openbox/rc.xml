@@ -630,6 +630,13 @@
 </menu>
 
 <applications>
+    <application title="ReimsbuntuPowerDock">
+      <decor>no</decor>
+      <layer>above</layer>
+      <skip_taskbar>yes</skip_taskbar>
+      <skip_pager>yes</skip_pager>
+      <focus>no</focus>
+    </application>
     <application title="ReimsbuntuTray">
       <decor>no</decor>
       <layer>above</layer>
