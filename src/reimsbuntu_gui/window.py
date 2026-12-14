@@ -975,16 +975,29 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         ctrl_box.append(Gtk.Separator())
 
-        self._btn_reims_upd = Gtk.Button(
-            label="🔄 Update reims-ctl" if en else "🔄 Обновить reims-ctl",
-            tooltip_text="Update reims-ctl & QEMU from source" if en else "Обновить reims-ctl и QEMU из исходников"
+        def _vec_btn(icon_name: str, text_lbl: str, tip: str, hexp: bool = False) -> Gtk.Button:
+            hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
+            im = Gtk.Image.new_from_icon_name(icon_name)
+            im.set_pixel_size(14)
+            im.add_css_class("reims-accent-ico")
+            lb = Gtk.Label(label=text_lbl)
+            hb.append(im)
+            hb.append(lb)
+            b = Gtk.Button(child=hb, tooltip_text=tip, hexpand=hexp)
+            return b
+
+        self._btn_reims_upd = _vec_btn(
+            "software-update-available-symbolic",
+            "Update reims-ctl" if en else "Обновить reims-ctl",
+            "Update reims-ctl & QEMU from source" if en else "Обновить reims-ctl и QEMU из исходников"
         )
         self._btn_reims_upd.connect("clicked", self._on_open_reims_updater)
         ctrl_box.append(self._btn_reims_upd)
 
-        self._btn_oc_upd = Gtk.Button(
-            label="⚙ Update OpenCore" if en else "⚙ Обновить OpenCore",
-            tooltip_text="Rebuild OpenCore bootloader keeping Mac serials & UUID" if en else "Пересобрать загрузчик OpenCore с сохранением серийных номеров и UUID Mac"
+        self._btn_oc_upd = _vec_btn(
+            "emblem-system-symbolic",
+            "Update OpenCore" if en else "Обновить OpenCore",
+            "Rebuild OpenCore bootloader keeping Mac serials & UUID" if en else "Пересобрать загрузчик OpenCore с сохранением серийных номеров и UUID Mac"
         )
         self._btn_oc_upd.connect("clicked", self._on_update_opencore)
         ctrl_box.append(self._btn_oc_upd)
@@ -1079,34 +1092,38 @@ class OverviewWindow(Adw.ApplicationWindow):
 
         inst_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         inst_row.append(Gtk.Label(label="Installer:" if en else "Образ:", xalign=0.0, hexpand=True))
-        self._btn_vm_insert = Gtk.Button(
-            label="💿 Mount" if en else "💿 Вставить",
-            tooltip_text="Attach macOS .dmg/.img installer for next boot (reims-ctl insert)" if en else "Подключить установочный образ .dmg/.img к ВМ"
+        self._btn_vm_insert = _vec_btn(
+            "media-optical-symbolic",
+            "Mount" if en else "Вставить",
+            "Attach macOS .dmg/.img installer for next boot (reims-ctl insert)" if en else "Подключить установочный образ .dmg/.img к ВМ"
         )
         self._btn_vm_insert.connect("clicked", self._on_vm_insert_installer)
         inst_row.append(self._btn_vm_insert)
 
-        self._btn_vm_eject = Gtk.Button(
-            label="⏏ Eject" if en else "⏏ Извлечь",
-            tooltip_text="Detach installer image from VM (reims-ctl eject)" if en else "Отключить установочный образ от ВМ"
+        self._btn_vm_eject = _vec_btn(
+            "media-eject-symbolic",
+            "Eject" if en else "Извлечь",
+            "Detach installer image from VM (reims-ctl eject)" if en else "Отключить установочный образ от ВМ"
         )
         self._btn_vm_eject.connect("clicked", self._on_vm_eject_installer)
         inst_row.append(self._btn_vm_eject)
         ctrl_box.append(inst_row)
 
         tools_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self._btn_vm_logs = Gtk.Button(
-            label="📄 VM Logs" if en else "📄 Логи ВМ",
-            hexpand=True,
-            tooltip_text="View QEMU & serial boot logs (reims-ctl logs)" if en else "Посмотреть логи QEMU и загрузки ВМ"
+        self._btn_vm_logs = _vec_btn(
+            "utilities-terminal-symbolic",
+            "VM Logs" if en else "Логи ВМ",
+            "View QEMU & serial boot logs (reims-ctl logs)" if en else "Посмотреть логи QEMU и загрузки ВМ",
+            hexp=True
         )
         self._btn_vm_logs.connect("clicked", self._on_vm_show_logs)
         tools_row.append(self._btn_vm_logs)
 
-        self._btn_vm_report = Gtk.Button(
-            label="📦 Bug Report" if en else "📦 Отчёт",
-            hexpand=True,
-            tooltip_text="Export VM logs, settings & host info ZIP to Downloads (reims-ctl report)" if en else "Сохранить ZIP-архив с логами и настройками ВМ в Загрузки"
+        self._btn_vm_report = _vec_btn(
+            "dialog-warning-symbolic",
+            "Bug Report" if en else "Отчёт",
+            "Export VM logs, settings & host info ZIP to Downloads (reims-ctl report)" if en else "Сохранить ZIP-архив с логами и настройками ВМ в Загрузки",
+            hexp=True
         )
         self._btn_vm_report.connect("clicked", self._on_vm_export_report)
         tools_row.append(self._btn_vm_report)
@@ -4320,6 +4337,7 @@ class OverviewWindow(Adw.ApplicationWindow):
             background-color: rgba(53, 132, 228, 0.30);
             border-left-color: rgba(53, 132, 228, 0.75);
         }
+        .reims-accent-ico { opacity: 0.88; }
         .reims-tray-sep {
             background-color: alpha(@window_fg_color, 0.18);
             min-width: 1px;
